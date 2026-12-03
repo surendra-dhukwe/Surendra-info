@@ -168,9 +168,15 @@ app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.ht
 mongoose.connect(process.env.MONGODB_URI)
   .then(() => {
     console.log('MongoDB connected');
-    app.listen(PORT, () => console.log(`Portfolio running at http://localhost:${PORT}`));
+
+    if (!process.env.VERCEL) {
+      app.listen(PORT, () => {
+        console.log(`Portfolio running at http://localhost:${PORT}`);
+      });
+    }
   })
   .catch(err => {
     console.error('MongoDB connection failed:', err.message);
-    process.exit(1);
   });
+
+module.exports = app;
