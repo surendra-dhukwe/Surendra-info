@@ -73,12 +73,16 @@ app.use(cookieParser());
 
 const publicDir = path.join(__dirname, "public");
 
-app.use(express.static(publicDir));
+// Local development only.
+// Vercel serves public/ files through its CDN.
+if (!IS_VERCEL) {
+  app.use(express.static(publicDir));
 
-app.use(
-  "/uploads",
-  express.static(path.join(__dirname, "uploads"))
-);
+  app.use(
+    "/uploads",
+    express.static(path.join(__dirname, "uploads"))
+  );
+}
 
 // --------------------------------------------------
 // DATABASE
@@ -672,16 +676,9 @@ if (!IS_VERCEL) {
       });
     })
     .catch((err) => {
-      console.error(
-        "MongoDB connection failed:",
-        err.message
-      );
-
+      console.error("MongoDB connection failed:", err.message);
       process.exit(1);
     });
 }
 
-// Vercel serverless export
-if (IS_VERCEL) {
-  module.exports = app;
-}
+module.exports = app;
