@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="Professional personal portfolio">
+  <title>Portfolio | Surendra</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="page">
+    <nav class="topbar"><a class="brand" href="#"><span class="brand-mark">S</span><span id="navName">Surendra</span></a><span class="availability"><i></i> Open to opportunities</span></nav>
+    <section class="hero panel">
+      <div class="hero-copy">
+        <p class="eyebrow">PERSONAL PORTFOLIO</p>
+        <h1 id="name">Your Name<span>.</span></h1>
+        <h2 id="role">Your professional role</h2>
+        <p id="tagline" class="tagline">A short professional introduction will appear here.</p>
+        <div class="hero-actions"><a class="button primary" href="#contact">Contact me <span>↗</span></a><a class="button secondary" href="#projects">Explore work</a></div>
+      </div>
+      <div class="portrait-wrap"><div class="portrait-ring"><img id="photo" src="" alt="Profile portrait" hidden><div id="photoPlaceholder" class="portrait-placeholder">Add your<br>photo</div></div><span class="portrait-dot"></span></div>
+    </section>
+
+    <section class="section-grid">
+      <article class="panel section-card about-card"><div class="section-heading"><span class="section-number">01</span><h3>About me</h3></div><div id="about" class="rich-content empty-copy">Your professional summary will appear here.</div></article>
+      <article class="panel section-card"><div class="section-heading"><span class="section-number">02</span><h3>Skills & strengths</h3></div><div id="skills" class="chips"><span class="muted">Add your skills in edit mode.</span></div></article>
+    </section>
+
+    <section class="panel section-card"><div class="section-heading"><span class="section-number">03</span><h3>Experience</h3></div><div id="experience" class="timeline empty-copy">Your work experience will appear here.</div></section>
+    <section class="panel section-card"><div class="section-heading"><span class="section-number">04</span><h3>Education</h3></div><div id="education" class="education-grid empty-copy">Your education details will appear here.</div></section>
+    <section id="projects" class="panel section-card"><div class="section-heading"><span class="section-number">05</span><h3>Projects & websites</h3></div><div id="websiteFeature" class="website-feature" hidden><img id="websitePhoto" alt="Website preview"><div><p class="eyebrow">FEATURED WEBSITE</p><h4 id="websiteCaption"></h4><a id="websiteUrl" class="text-link" target="_blank" rel="noopener">Visit website ↗</a></div></div><div id="projectsList" class="project-grid empty-copy">Your projects and website links will appear here.</div></section>
+
+    <footer id="contact" class="panel contact-panel"><div><p class="eyebrow">LET'S CONNECT</p><h2>Have a project or opportunity?</h2><p class="muted">Feel free to reach out through any of these channels.</p></div><div class="contact-links" id="contactLinks"></div><div class="footer-line"><span>© <span id="year"></span> <span id="footerName">Your Name</span></span><span>Designed with clarity & purpose.</span></div></footer>
+  </main>
+
+  <button id="secretButton" class="secret-button" aria-label="Open portfolio editor" title="Admin access">✦</button>
+
+  <div id="loginModal" class="modal" aria-hidden="true"><div class="modal-card compact"><button class="close-modal" data-close="loginModal" aria-label="Close">×</button><p class="eyebrow">PRIVATE ACCESS</p><h2>Editor sign in</h2><p class="muted">Enter your admin password to manage this portfolio.</p><form id="loginForm"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><p id="loginError" class="error"></p><button class="button primary full" type="submit">Unlock editor</button></form></div></div>
+
+  <div id="editorModal" class="modal editor-modal" aria-hidden="true"><div class="modal-card editor-card"><div class="editor-top"><div><p class="eyebrow">PORTFOLIO CONTROL</p><h2>Edit your portfolio</h2></div><button class="close-modal" data-close="editorModal" aria-label="Close">×</button></div>
+    <div class="editor-tabs"><button class="tab active" data-tab="personal">Personal</button><button class="tab" data-tab="career">Career</button><button class="tab" data-tab="projectsTab">Projects</button></div>
+    <form id="editorForm">
+      <div class="tab-panel active" id="personal">
+        <div class="form-grid"><label>Full name<input name="name" placeholder="Your name"></label><label>Professional role<input name="role" placeholder="e.g. Electronics Engineer"></label><label class="wide">Tagline<textarea name="tagline" rows="2" placeholder="A short introduction"></textarea></label><label class="wide">About me <span class="toolbar"><button type="button" data-format="bold"><b>B</b></button><button type="button" data-format="italic"><i>I</i></button><button type="button" data-format="underline"><u>U</u></button></span><div id="aboutEditor" class="rich-editor" contenteditable="true" data-placeholder="Write about yourself..."></div></label><label>Phone number<input name="phone" placeholder="+91..."></label><label>WhatsApp number<input name="whatsapp" placeholder="+91..."></label><label>Gmail address<input name="email" type="email" placeholder="you@gmail.com"></label><label>GitHub profile<input name="github" placeholder="https://github.com/username"></label><label class="wide">Location<input name="location" placeholder="City, State, Country"></label><div class="wide upload-row"><label>Profile photo<input id="profileUpload" type="file" accept="image/*"></label><div id="profilePreview" class="upload-preview">No photo selected</div></div></div>
+      </div>
+      <div class="tab-panel" id="career">
+        <div class="list-editor-head"><h3>Skills</h3><button type="button" class="button small secondary" id="addSkill">+ Add skill</button></div><div id="skillsEditor" class="repeat-list"></div>
+        <div class="list-editor-head"><h3>Experience</h3><button type="button" class="button small secondary" id="addExperience">+ Add experience</button></div><div id="experienceEditor" class="repeat-list"></div>
+        <div class="list-editor-head"><h3>Education</h3><button type="button" class="button small secondary" id="addEducation">+ Add education</button></div><div id="educationEditor" class="repeat-list"></div>
+      </div>
+      <div class="tab-panel" id="projectsTab">
+        <div class="form-grid"><label class="wide">Featured website URL<input name="websiteUrl" placeholder="https://yourwebsite.com"></label><label class="wide">Text shown below website image<input name="websiteCaption" placeholder="What this website does"></label><div class="wide upload-row"><label>Website screenshot / photo<input id="websiteUpload" type="file" accept="image/*"></label><div id="websitePreview" class="upload-preview">No image selected</div></div></div>
+        <div class="list-editor-head"><h3>Projects</h3><button type="button" class="button small secondary" id="addProject">+ Add project</button></div><div id="projectsEditor" class="repeat-list"></div>
+      </div>
+      <div class="editor-actions"><span id="saveStatus" class="muted"></span><button type="button" id="logoutButton" class="button secondary">Sign out</button><button type="submit" class="button primary">Save changes</button></div>
+    </form>
+  </div></div>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/app.js"></script>
+</body></html>
