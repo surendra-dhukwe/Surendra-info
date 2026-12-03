@@ -3,6 +3,7 @@ require("dotenv").config();
 
 const dns = require("dns");
 
+// DNS workaround for local development
 if (!process.env.VERCEL) {
   dns.setServers(["8.8.8.8", "1.1.1.1"]);
 }
@@ -23,7 +24,8 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
 const IS_VERCEL = !!process.env.VERCEL;
-const IS_PRODUCTION = IS_VERCEL || process.env.NODE_ENV === "production";
+const IS_PRODUCTION =
+  IS_VERCEL || process.env.NODE_ENV === "production";
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -61,37 +63,6 @@ function requireCloudinary(req, res, next) {
   next();
 }
 
-function preview(sel, url) {
-  const container = $(sel);
-
-  if (!container) return;
-
-  container.innerHTML = "";
-
-  if (!url) {
-    container.textContent = "No photo selected";
-    return;
-  }
-
-  const img = document.createElement("img");
-
-  img.src = url;
-  img.alt = "Uploaded photo preview";
-  img.className = "preview-image";
-
-  img.onload = () => {
-    container.innerHTML = "";
-    container.appendChild(img);
-  };
-
-  img.onerror = () => {
-    container.textContent = "Image preview could not load";
-    console.error("Image preview failed:", url);
-  };
-
-  container.appendChild(img);
-}
-
 // --------------------------------------------------
 // EXPRESS MIDDLEWARE
 // --------------------------------------------------
@@ -101,17 +72,31 @@ app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 app.use(cookieParser());
 
 const publicDir = path.join(__dirname, "public");
+
 app.use(express.static(publicDir));
 
-// Old local uploads are served for backward compatibility.
-// New uploads are always saved to Cloudinary.
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use(
+  "/uploads",
+  express.static(path.join(__dirname, "uploads"))
+);
 
 // --------------------------------------------------
 // DATABASE
 // --------------------------------------------------
 
 let dbPromise = null;
+
+mongoose.connection.on("connected", () => {
+  console.log("MongoDB connected successfully");
+});
+
+mongoose.connection.on("disconnected", () => {
+  console.log("MongoDB disconnected");
+});
+
+mongoose.connection.on("error", (err) => {
+  console.error("MongoDB error:", err.message);
+});
 
 async function connectDB() {
   if (mongoose.connection.readyState === 1) {
@@ -122,39 +107,55 @@ async function connectDB() {
     throw new Error("MONGODB_URI is missing.");
   }
 
-  if (!dbPromise) {
-    dbPromise = mongoose.connect(process.env.MONGODB_URI, {
-      serverSelectionTimeoutMS: 15000,
-      maxPoolSize: 10,
-      minPoolSize: 0
-    }).catch((err) => {
+  if (dbPromise) {
+    return dbPromise;
+  }
+
+  dbPromise = mongoose.connect(process.env.MONGODB_URI, {
+    serverSelectionTimeoutMS: 20000,
+    connectTimeoutMS: 20000,
+    socketTimeoutMS: 45000,
+    maxPoolSize: 10,
+    minPoolSize: 0
+  })
+    .then(() => mongoose.connection)
+    .catch((err) => {
       dbPromise = null;
+      console.error("MongoDB connection failed:", err.message);
       throw err;
     });
-  }
 
   return dbPromise;
 }
 
-// Health check does not need a database connection.
+// --------------------------------------------------
+// HEALTH CHECK
+// --------------------------------------------------
+
 app.get("/api/health", (req, res) => {
   res.json({
     ok: true,
     app: "Surendra-info",
-    database: mongoose.connection.readyState === 1
-      ? "connected"
-      : "disconnected",
-    cloudinary: cloudinaryReady() ? "configured" : "missing"
+    database:
+      mongoose.connection.readyState === 1
+        ? "connected"
+        : "disconnected",
+    cloudinary: cloudinaryReady()
+      ? "configured"
+      : "missing"
   });
 });
 
-// Connect database before other API routes.
+// --------------------------------------------------
+// DATABASE MIDDLEWARE
+// --------------------------------------------------
+
 app.use("/api", async (req, res, next) => {
   try {
     await connectDB();
     next();
   } catch (err) {
-    console.error("MongoDB connection error:", err.message);
+    console.error("Database middleware error:", err.message);
 
     res.status(503).json({
       error: "Database connection unavailable. Please try again."
@@ -213,7 +214,7 @@ const Profile =
   mongoose.model("Profile", profileSchema);
 
 // --------------------------------------------------
-// RICH TEXT SANITIZATION
+// SANITIZATION
 // --------------------------------------------------
 
 function cleanRichText(value = "") {
@@ -222,10 +223,13 @@ function cleanRichText(value = "") {
       "b", "strong", "i", "em", "u",
       "p", "br", "ul", "ol", "li", "a"
     ],
+
     allowedAttributes: {
       a: ["href", "target", "rel"]
     },
+
     allowedSchemes: ["http", "https", "mailto"],
+
     transformTags: {
       a: sanitizeHtml.simpleTransform("a", {
         target: "_blank",
@@ -268,7 +272,7 @@ function auth(req, res, next) {
     }
 
     next();
-  } catch {
+  } catch (err) {
     res.clearCookie("admin_token", {
       httpOnly: true,
       sameSite: "strict",
@@ -282,11 +286,16 @@ function auth(req, res, next) {
   }
 }
 
+// --------------------------------------------------
+// LOGIN RATE LIMIT
+// --------------------------------------------------
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 8,
   standardHeaders: true,
   legacyHeaders: false,
+
   message: {
     error: "Too many attempts. Please wait 15 minutes."
   }
@@ -305,6 +314,7 @@ app.get("/api/profile", async (req, res) => {
     }
 
     res.json(profile);
+
   } catch (err) {
     console.error("Profile load error:", err.message);
 
@@ -335,7 +345,10 @@ app.post("/api/login", loginLimiter, async (req, res) => {
     const passwordMatches =
       configuredBuffer.length > 0 &&
       passwordBuffer.length === configuredBuffer.length &&
-      crypto.timingSafeEqual(passwordBuffer, configuredBuffer);
+      crypto.timingSafeEqual(
+        passwordBuffer,
+        configuredBuffer
+      );
 
     if (!passwordMatches) {
       return res.status(401).json({
@@ -358,6 +371,7 @@ app.post("/api/login", loginLimiter, async (req, res) => {
     });
 
     res.json({ ok: true });
+
   } catch (err) {
     console.error("Login error:", err.message);
 
@@ -368,7 +382,7 @@ app.post("/api/login", loginLimiter, async (req, res) => {
 });
 
 // --------------------------------------------------
-// LOGOUT & AUTH CHECK
+// LOGOUT
 // --------------------------------------------------
 
 app.post("/api/logout", (req, res) => {
@@ -382,12 +396,16 @@ app.post("/api/logout", (req, res) => {
   res.json({ ok: true });
 });
 
+// --------------------------------------------------
+// AUTH CHECK
+// --------------------------------------------------
+
 app.get("/api/auth", auth, (req, res) => {
   res.json({ ok: true });
 });
 
 // --------------------------------------------------
-// IMAGE UPLOAD - CLOUDINARY ON LOCAL + VERCEL
+// IMAGE UPLOAD CONFIGURATION
 // --------------------------------------------------
 
 const upload = multer({
@@ -409,10 +427,18 @@ const upload = multer({
     if (allowed.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error("Only JPG, PNG, WEBP or GIF images are allowed."));
+      cb(
+        new Error(
+          "Only JPG, PNG, WEBP or GIF images are allowed."
+        )
+      );
     }
   }
 });
+
+// --------------------------------------------------
+// CLOUDINARY UPLOAD FUNCTION
+// --------------------------------------------------
 
 function uploadToCloudinary(buffer) {
   return new Promise((resolve, reject) => {
@@ -421,13 +447,16 @@ function uploadToCloudinary(buffer) {
         folder: "surendra-info",
         resource_type: "image"
       },
+
       (error, result) => {
         if (error) {
           return reject(error);
         }
 
         if (!result || !result.secure_url) {
-          return reject(new Error("Cloudinary did not return an image URL."));
+          return reject(
+            new Error("Cloudinary did not return an image URL.")
+          );
         }
 
         resolve(result.secure_url);
@@ -438,11 +467,16 @@ function uploadToCloudinary(buffer) {
   });
 }
 
+// --------------------------------------------------
+// IMAGE UPLOAD API
+// --------------------------------------------------
+
 app.post(
   "/api/upload",
   auth,
   requireCloudinary,
   upload.single("image"),
+
   async (req, res) => {
     try {
       if (!req.file) {
@@ -451,12 +485,15 @@ app.post(
         });
       }
 
-      const imageUrl = await uploadToCloudinary(req.file.buffer);
+      const imageUrl = await uploadToCloudinary(
+        req.file.buffer
+      );
 
       res.json({
         ok: true,
         url: imageUrl
       });
+
     } catch (err) {
       console.error("Cloudinary upload error:", err.message);
 
@@ -482,11 +519,18 @@ app.put("/api/profile", auth, async (req, res) => {
     }
 
     const textFields = [
-      "name", "role", "tagline",
-      "phone", "whatsapp", "email",
-      "github", "location",
-      "photo", "websitePhoto",
-      "websiteUrl", "websiteCaption"
+      "name",
+      "role",
+      "tagline",
+      "phone",
+      "whatsapp",
+      "email",
+      "github",
+      "location",
+      "photo",
+      "websitePhoto",
+      "websiteUrl",
+      "websiteCaption"
     ];
 
     textFields.forEach((key) => {
@@ -548,6 +592,7 @@ app.put("/api/profile", auth, async (req, res) => {
       ok: true,
       profile
     });
+
   } catch (err) {
     console.error("Profile save error:", err.message);
 
@@ -576,9 +621,10 @@ app.use((err, req, res, next) => {
 
   if (err instanceof multer.MulterError) {
     return res.status(400).json({
-      error: err.code === "LIMIT_FILE_SIZE"
-        ? "Image size must be below 5 MB."
-        : err.message
+      error:
+        err.code === "LIMIT_FILE_SIZE"
+          ? "Image size must be below 5 MB."
+          : err.message
     });
   }
 
@@ -594,7 +640,7 @@ app.use((err, req, res, next) => {
 });
 
 // --------------------------------------------------
-// FRONTEND FALLBACK - EXPRESS 4 & 5 COMPATIBLE
+// FRONTEND FALLBACK
 // --------------------------------------------------
 
 app.use((req, res, next) => {
@@ -602,9 +648,12 @@ app.use((req, res, next) => {
     return next();
   }
 
-  res.sendFile(path.join(publicDir, "index.html"), (err) => {
-    if (err) next(err);
-  });
+  res.sendFile(
+    path.join(publicDir, "index.html"),
+    (err) => {
+      if (err) next(err);
+    }
+  );
 });
 
 // --------------------------------------------------
@@ -614,16 +663,25 @@ app.use((req, res, next) => {
 if (!IS_VERCEL) {
   connectDB()
     .then(() => {
-      console.log("MongoDB connected");
+      console.log("Database ready");
 
       app.listen(PORT, () => {
-        console.log(`Portfolio running at http://localhost:${PORT}`);
+        console.log(
+          `Portfolio running at http://localhost:${PORT}`
+        );
       });
     })
     .catch((err) => {
-      console.error("MongoDB connection failed:", err.message);
+      console.error(
+        "MongoDB connection failed:",
+        err.message
+      );
+
       process.exit(1);
     });
 }
 
-module.exports = app;
+// Vercel serverless export
+if (IS_VERCEL) {
+  module.exports = app;
+}

@@ -47,11 +47,44 @@
       <div class="tab-panel active" id="personal">
         <div class="form-grid"><label>Full name<input name="name" placeholder="Your name"></label><label>Professional role<input name="role" placeholder="e.g. Electronics Engineer"></label><label class="wide">Tagline<textarea name="tagline" rows="2" placeholder="A short introduction"></textarea></label><label class="wide">About me <span class="toolbar"><button type="button" data-format="bold"><b>B</b></button><button type="button" data-format="italic"><i>I</i></button><button type="button" data-format="underline"><u>U</u></button></span><div id="aboutEditor" class="rich-editor" contenteditable="true" data-placeholder="Write about yourself..."></div></label><label>Phone number<input name="phone" placeholder="+91..."></label><label>WhatsApp number<input name="whatsapp" placeholder="+91..."></label><label>Gmail address<input name="email" type="email" placeholder="you@gmail.com"></label><label>GitHub profile<input name="github" placeholder="https://github.com/username"></label><label class="wide">Location<input name="location" placeholder="City, State, Country"></label><div class="wide upload-row"><label>Profile photo<input id="profileUpload" type="file" accept="image/*"></label><div id="profilePreview" class="upload-preview">No photo selected</div></div></div>
       </div>
-      <div class="tab-panel" id="career">
-        <div class="list-editor-head"><h3>Skills</h3><button type="button" class="button small secondary" id="addSkill">+ Add skill</button></div><div id="skillsEditor" class="repeat-list"></div>
-        <div class="list-editor-head"><h3>Experience</h3><button type="button" class="button small secondary" id="addExperience">+ Add experience</button></div><div id="experienceEditor" class="repeat-list"></div>
-        <div class="list-editor-head"><h3>Education</h3><button type="button" class="button small secondary" id="addEducation">+ Add education</button></div><div id="educationEditor" class="repeat-list"></div>
-      </div>
+      
+<div class="tab-panel active" id="career">
+
+  <!-- SKILLS -->
+  <div class="list-editor-head">
+    <h3>Skills</h3>
+  </div>
+  <div id="skillsEditor" class="repeat-list"></div>
+  <div class="add-skill-bottom">
+    <button type="button" class="button secondary" id="addSkill">
+      + Add skill
+    </button>
+  </div>
+
+  <!-- EXPERIENCE -->
+  <div class="list-editor-head">
+    <h3>Experience</h3>
+  </div>
+  <div id="experienceEditor" class="repeat-list"></div>
+  <div class="add-experience-bottom">
+    <button type="button" class="button secondary" id="addExperience">
+      + Add experience
+    </button>
+  </div>
+
+  <!-- EDUCATION -->
+  <div class="list-editor-head">
+    <h3>Education</h3>
+  </div>
+  <div id="educationEditor" class="repeat-list"></div>
+  <div class="add-education-bottom">
+    <button type="button" class="button secondary" id="addEducation">
+      + Add education
+    </button>
+  </div>
+
+</div>
+
       <div class="tab-panel" id="projectsTab">
         <div class="form-grid"><label class="wide">Featured website URL<input name="websiteUrl" placeholder="https://yourwebsite.com"></label><label class="wide">Text shown below website image<input name="websiteCaption" placeholder="What this website does"></label><div class="wide upload-row"><label>Website screenshot / photo<input id="websiteUpload" type="file" accept="image/*"></label><div id="websitePreview" class="upload-preview">No image selected</div></div></div>
         <div class="list-editor-head">

@@ -188,3 +188,24 @@
   max-width: 220px;
   padding: 11px 17px;
 }
+
+
+/* Add buttons at the bottom of each editor list */
+.add-skill-bottom,
+.add-experience-bottom,
+.add-education-bottom,
+.add-project-bottom {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+  margin-bottom: 28px;
+}
+
+.add-skill-bottom button,
+.add-experience-bottom button,
+.add-education-bottom button,
+.add-project-bottom button {
+  width: 100%;
+  max-width: 220px;
+  padding: 11px 17px;
+}
