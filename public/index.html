@@ -42,13 +42,18 @@
   <div id="loginModal" class="modal" aria-hidden="true"><div class="modal-card compact"><button class="close-modal" data-close="loginModal" aria-label="Close">×</button><p class="eyebrow">PRIVATE ACCESS</p><h2>Editor sign in</h2><p class="muted">Enter your admin password to manage this portfolio.</p><form id="loginForm"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><p id="loginError" class="error"></p><button class="button primary full" type="submit">Unlock editor</button></form></div></div>
 
   <div id="editorModal" class="modal editor-modal" aria-hidden="true"><div class="modal-card editor-card"><div class="editor-top"><div><p class="eyebrow">PORTFOLIO CONTROL</p><h2>Edit your portfolio</h2></div><button class="close-modal" data-close="editorModal" aria-label="Close">×</button></div>
-    <div class="editor-tabs"><button class="tab active" data-tab="personal">Personal</button><button class="tab" data-tab="career">Career</button><button class="tab" data-tab="projectsTab">Projects</button></div>
-    <form id="editorForm">
+    <div class="editor-tabs">
+  <button type="button" class="tab active" data-tab="personal">Personal</button>
+  <button type="button" class="tab" data-tab="career">Career</button>
+  <button type="button" class="tab" data-tab="projectsTab">Projects</button>
+  <button type="button" class="tab" data-tab="resumeTab">Resume</button>
+</div>
+  <form id="editorForm">
       <div class="tab-panel active" id="personal">
         <div class="form-grid"><label>Full name<input name="name" placeholder="Your name"></label><label>Professional role<input name="role" placeholder="e.g. Electronics Engineer"></label><label class="wide">Tagline<textarea name="tagline" rows="2" placeholder="A short introduction"></textarea></label><label class="wide">About me <span class="toolbar"><button type="button" data-format="bold"><b>B</b></button><button type="button" data-format="italic"><i>I</i></button><button type="button" data-format="underline"><u>U</u></button></span><div id="aboutEditor" class="rich-editor" contenteditable="true" data-placeholder="Write about yourself..."></div></label><label>Phone number<input name="phone" placeholder="+91..."></label><label>WhatsApp number<input name="whatsapp" placeholder="+91..."></label><label>Gmail address<input name="email" type="email" placeholder="you@gmail.com"></label><label>GitHub profile<input name="github" placeholder="https://github.com/username"></label><label class="wide">Location<input name="location" placeholder="City, State, Country"></label><div class="wide upload-row"><label>Profile photo<input id="profileUpload" type="file" accept="image/*"></label><div id="profilePreview" class="upload-preview">No photo selected</div></div></div>
       </div>
       
-<div class="tab-panel active" id="career">
+<div class="tab-panel" id="career">
 
   <!-- SKILLS -->
   <div class="list-editor-head">
@@ -85,23 +90,70 @@
 
 </div>
 
-      <div class="tab-panel" id="projectsTab">
-        <div class="form-grid"><label class="wide">Featured website URL<input name="websiteUrl" placeholder="https://yourwebsite.com"></label><label class="wide">Text shown below website image<input name="websiteCaption" placeholder="What this website does"></label><div class="wide upload-row"><label>Website screenshot / photo<input id="websiteUpload" type="file" accept="image/*"></label><div id="websitePreview" class="upload-preview">No image selected</div></div></div>
-        <div class="list-editor-head">
-  <h3>Projects</h3>
+
+<div class="tab-panel" id="projectsTab">
+  <div class="form-grid">
+    <label class="wide">
+      Featured website URL
+      <input name="websiteUrl" placeholder="https://yourwebsite.com">
+    </label>
+
+    <label class="wide">
+      Text shown below website image
+      <input name="websiteCaption" placeholder="What this website does">
+    </label>
+
+    <div class="wide upload-row">
+      <label>
+        Website screenshot / photo
+        <input id="websiteUpload" type="file" accept="image/*">
+      </label>
+      <div id="websitePreview" class="upload-preview">No image selected</div>
+    </div>
+  </div>
+
+  <div class="list-editor-head">
+    <h3>Projects</h3>
+  </div>
+
+  <div id="projectsEditor" class="repeat-list"></div>
+
+  <div class="add-project-bottom">
+    <button type="button" class="button secondary" id="addProject">
+      + Add project
+    </button>
+  </div>
 </div>
 
-<div id="projectsEditor" class="repeat-list"></div>
+<!-- RESUME TAB -->
+<div class="tab-panel" id="resumeTab">
+  <div class="list-editor-head">
+    <h3>Resume Management</h3>
+  </div>
 
-<div class="add-project-bottom">
-  <button type="button" class="button secondary" id="addProject">
-    + Add project
-  </button>
+  <div class="resume-management">
+    <div class="resume-icon">PDF</div>
+
+    <div class="resume-info">
+      <h3>Updated Professional Resume</h3>
+      <p>
+        Download your latest saved profile, skills,
+        experience, education and projects as a PDF.
+      </p>
+    </div>
+
+    <button type="button" id="downloadResume" class="button primary">
+      Download Resume (PDF)
+    </button>
+
+    <p id="resumeStatus" class="muted" aria-live="polite"></p>
+  </div>
 </div>
-      </div>
+
       <div class="editor-actions"><span id="saveStatus" class="muted"></span><button type="button" id="logoutButton" class="button secondary">Sign out</button><button type="submit" class="button primary">Save changes</button></div>
     </form>
   </div></div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/app.js"></script>
+<script src="https://unpkg.com/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script src="/app.js"></script>
 </body></html>

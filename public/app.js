@@ -1066,5 +1066,244 @@ $('#logoutButton').addEventListener('click', async () => {
 /* =========================
    START APPLICATION
 ========================= */
+/* =========================
+   RESUME PDF DOWNLOAD
+========================= */
+
+function resumePlainText(value) {
+  const doc = new DOMParser().parseFromString(
+    String(value || ''),
+    'text/html'
+  );
+
+  return (doc.body.textContent || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function generateResumePDF(p) {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    throw new Error('PDF library load nahi hui. Page refresh karke try karo.');
+  }
+
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = 210;
+  const pageHeight = 297;
+  const margin = 18;
+  const contentWidth = pageWidth - margin * 2;
+  let y = 20;
+
+  function checkSpace(height = 10) {
+    if (y + height > pageHeight - 18) {
+      pdf.addPage();
+      y = 20;
+    }
+  }
+
+  function addText(value, options = {}) {
+    const text = String(value || '').trim();
+    if (!text) return;
+
+    const fontSize = options.size || 10;
+    const fontStyle = options.bold ? 'bold' : 'normal';
+
+    pdf.setFont('helvetica', fontStyle);
+    pdf.setFontSize(fontSize);
+
+    const lines = pdf.splitTextToSize(text, contentWidth);
+    const lineHeight = fontSize * 0.48;
+
+    checkSpace(lines.length * lineHeight + 3);
+
+    pdf.text(lines, margin, y);
+    y += lines.length * lineHeight + (options.gap ?? 3);
+  }
+
+  function addSection(title) {
+    checkSpace(14);
+
+    y += 3;
+    pdf.setDrawColor(40, 90, 130);
+    pdf.setLineWidth(0.5);
+    pdf.line(margin, y, pageWidth - margin, y);
+
+    y += 7;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(12);
+    pdf.setTextColor(25, 55, 85);
+    pdf.text(title.toUpperCase(), margin, y);
+
+    y += 7;
+    pdf.setTextColor(40, 40, 40);
+  }
+
+  /* Name and professional role */
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(23);
+  pdf.setTextColor(20, 45, 75);
+
+  const name = p.name || 'My Resume';
+  const nameLines = pdf.splitTextToSize(name, contentWidth);
+
+  pdf.text(nameLines, margin, y);
+  y += nameLines.length * 10;
+
+  addText(p.role, { size: 12, bold: true, gap: 3 });
+  addText(p.tagline, { size: 10, gap: 3 });
+
+  /* Contact details */
+  const contacts = [
+    p.phone,
+    p.email,
+    p.location,
+    p.github
+  ].filter(Boolean);
+
+  if (contacts.length) {
+    addText(contacts.join(' | '), { size: 9, gap: 4 });
+  }
+
+  /* About */
+  if (p.about) {
+    addSection('Professional Summary');
+    addText(resumePlainText(p.about));
+  }
+
+  /* Skills */
+  if (Array.isArray(p.skills) && p.skills.length) {
+    addSection('Technical Skills');
+    addText(p.skills.join('  |  '));
+  }
+
+  /* Experience */
+  if (Array.isArray(p.experience) && p.experience.length) {
+    addSection('Work Experience');
+
+    p.experience.forEach(item => {
+      addText(item.title, { size: 11, bold: true, gap: 1 });
+      addText(
+        [item.company, item.period].filter(Boolean).join(' | '),
+        { size: 9, gap: 2 }
+      );
+      addText(resumePlainText(item.description), {
+        size: 9,
+        gap: 5
+      });
+    });
+  }
+
+  /* Education */
+  if (Array.isArray(p.education) && p.education.length) {
+    addSection('Education');
+
+    p.education.forEach(item => {
+      addText(item.degree, { size: 11, bold: true, gap: 1 });
+      addText(
+        [item.institute, item.year].filter(Boolean).join(' | '),
+        { size: 9, gap: 2 }
+      );
+      addText(resumePlainText(item.details), {
+        size: 9,
+        gap: 5
+      });
+    });
+  }
+
+  /* Projects */
+  if (Array.isArray(p.projects) && p.projects.length) {
+    addSection('Projects');
+
+    p.projects.forEach(item => {
+      addText(item.title, { size: 11, bold: true, gap: 1 });
+      addText(resumePlainText(item.description), {
+        size: 9,
+        gap: 2
+      });
+
+      if (item.url) {
+        addText(item.url, { size: 9, gap: 5 });
+      }
+    });
+  }
+
+  /* Page numbers */
+  const totalPages = pdf.internal.getNumberOfPages();
+
+  for (let page = 1; page <= totalPages; page++) {
+    pdf.setPage(page);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.setTextColor(120, 120, 120);
+    pdf.text(
+      `Page ${page} of ${totalPages}`,
+      pageWidth - margin,
+      pageHeight - 8,
+      { align: 'right' }
+    );
+  }
+
+  const safeName = (p.name || 'Resume')
+    .replace(/[^a-z0-9_-]/gi, '_');
+
+  pdf.save(`${safeName}_Resume.pdf`);
+}
+
+
+/* Download latest saved profile - ADMIN ONLY */
+const downloadResumeButton = $('#downloadResume');
+
+if (downloadResumeButton) {
+  downloadResumeButton.addEventListener('click', async () => {
+    const status = $('#resumeStatus');
+
+    try {
+      downloadResumeButton.disabled = true;
+
+      if (status) {
+        status.textContent = 'Preparing your latest resume...';
+      }
+
+      const response = await fetch('/api/resume', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'include'
+      });
+
+      const result = await responseData(response);
+
+      if (!result.profile) {
+        throw new Error('Resume profile data not found.');
+      }
+
+      profile = result.profile;
+
+      generateResumePDF(result.profile);
+
+      if (status) {
+        status.textContent = 'Resume downloaded successfully.';
+      }
+
+      toast('Resume PDF downloaded successfully.');
+
+    } catch (error) {
+      console.error('Resume download error:', error);
+
+      if (status) {
+        status.textContent = error.message || 'Resume download failed.';
+      }
+
+      toast(error.message || 'Could not download resume.');
+
+    } finally {
+      downloadResumeButton.disabled = false;
+    }
+  });
+}
 
 load();

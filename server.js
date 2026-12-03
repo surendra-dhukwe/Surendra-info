@@ -73,8 +73,6 @@ app.use(cookieParser());
 
 const publicDir = path.join(__dirname, "public");
 
-// Local development only.
-// Vercel serves public/ files through its CDN.
 if (!IS_VERCEL) {
   app.use(express.static(publicDir));
 
@@ -276,6 +274,7 @@ function auth(req, res, next) {
     }
 
     next();
+
   } catch (err) {
     res.clearCookie("admin_token", {
       httpOnly: true,
@@ -306,18 +305,42 @@ const loginLimiter = rateLimit({
 });
 
 // --------------------------------------------------
-// GET PROFILE
+// PUBLIC PROFILE API
 // --------------------------------------------------
 
 app.get("/api/profile", async (req, res) => {
   try {
-    let profile = await Profile.findOne();
+    let profile = await Profile.findOne().lean();
 
     if (!profile) {
       profile = await Profile.create({});
+      profile = profile.toObject();
     }
 
-    res.json(profile);
+    res.set("Cache-Control", "no-store");
+
+    res.json({
+      name: profile.name,
+      role: profile.role,
+      tagline: profile.tagline,
+      about: profile.about,
+
+      phone: profile.phone,
+      whatsapp: profile.whatsapp,
+      email: profile.email,
+      github: profile.github,
+      location: profile.location,
+
+      photo: profile.photo,
+      websitePhoto: profile.websitePhoto,
+      websiteUrl: profile.websiteUrl,
+      websiteCaption: profile.websiteCaption,
+
+      skills: profile.skills || [],
+      experience: profile.experience || [],
+      education: profile.education || [],
+      projects: profile.projects || []
+    });
 
   } catch (err) {
     console.error("Profile load error:", err.message);
@@ -406,6 +429,54 @@ app.post("/api/logout", (req, res) => {
 
 app.get("/api/auth", auth, (req, res) => {
   res.json({ ok: true });
+});
+
+// --------------------------------------------------
+// PRIVATE RESUME DATA API
+// --------------------------------------------------
+
+app.get("/api/resume", auth, async (req, res) => {
+  try {
+    const profile = await Profile.findOne().lean();
+
+    if (!profile) {
+      return res.status(404).json({
+        error: "Profile data not found."
+      });
+    }
+
+    res.set("Cache-Control", "no-store");
+
+    res.json({
+      ok: true,
+      profile: {
+        name: profile.name || "",
+        role: profile.role || "",
+        tagline: profile.tagline || "",
+        about: profile.about || "",
+
+        phone: profile.phone || "",
+        whatsapp: profile.whatsapp || "",
+        email: profile.email || "",
+        github: profile.github || "",
+        location: profile.location || "",
+
+        skills: profile.skills || [],
+        experience: profile.experience || [],
+        education: profile.education || [],
+        projects: profile.projects || [],
+
+        updatedAt: profile.updatedAt || null
+      }
+    });
+
+  } catch (err) {
+    console.error("Resume data error:", err.message);
+
+    res.status(500).json({
+      error: "Could not load resume data."
+    });
+  }
 });
 
 // --------------------------------------------------
