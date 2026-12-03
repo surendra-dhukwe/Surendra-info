@@ -1,182 +1,629 @@
+
 require("dotenv").config();
 
 const dns = require("dns");
 
-dns.setServers(["8.8.8.8", "1.1.1.1"]);
+if (!process.env.VERCEL) {
+  dns.setServers(["8.8.8.8", "1.1.1.1"]);
+}
 
-const express = require('express');
-const mongoose = require('mongoose');
-const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
-const multer = require('multer');
-const cookieParser = require('cookie-parser');
-const jwt = require('jsonwebtoken');
-const bcrypt = require('bcryptjs');
-const rateLimit = require('express-rate-limit');
-const sanitizeHtml = require('sanitize-html');
+const express = require("express");
+const mongoose = require("mongoose");
+const path = require("path");
+const crypto = require("crypto");
+const multer = require("multer");
+const cookieParser = require("cookie-parser");
+const jwt = require("jsonwebtoken");
+const rateLimit = require("express-rate-limit");
+const sanitizeHtml = require("sanitize-html");
+const cloudinary = require("cloudinary").v2;
 
 const app = express();
+
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET || JWT_SECRET.includes('replace_this')) {
-  console.warn('WARNING: Set a strong JWT_SECRET in .env before production use.');
+const IS_VERCEL = !!process.env.VERCEL;
+const IS_PRODUCTION = IS_VERCEL || process.env.NODE_ENV === "production";
+
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  console.warn("WARNING: JWT_SECRET must be at least 32 characters.");
 }
-app.use(express.json({ limit: '2mb' }));
+
+// --------------------------------------------------
+// CLOUDINARY
+// --------------------------------------------------
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+  secure: true
+});
+
+function cloudinaryReady() {
+  return Boolean(
+    process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+  );
+}
+
+function requireCloudinary(req, res, next) {
+  if (!cloudinaryReady()) {
+    return res.status(503).json({
+      error: "Cloudinary is not configured. Check environment variables."
+    });
+  }
+
+  next();
+}
+
+function preview(sel, url) {
+  const container = $(sel);
+
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  if (!url) {
+    container.textContent = "No photo selected";
+    return;
+  }
+
+  const img = document.createElement("img");
+
+  img.src = url;
+  img.alt = "Uploaded photo preview";
+  img.className = "preview-image";
+
+  img.onload = () => {
+    container.innerHTML = "";
+    container.appendChild(img);
+  };
+
+  img.onerror = () => {
+    container.textContent = "Image preview could not load";
+    console.error("Image preview failed:", url);
+  };
+
+  container.appendChild(img);
+}
+
+// --------------------------------------------------
+// EXPRESS MIDDLEWARE
+// --------------------------------------------------
+
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 app.use(cookieParser());
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+const publicDir = path.join(__dirname, "public");
+app.use(express.static(publicDir));
+
+// Old local uploads are served for backward compatibility.
+// New uploads are always saved to Cloudinary.
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
+// --------------------------------------------------
+// DATABASE
+// --------------------------------------------------
+
+let dbPromise = null;
+
+async function connectDB() {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
+
+  if (!process.env.MONGODB_URI) {
+    throw new Error("MONGODB_URI is missing.");
+  }
+
+  if (!dbPromise) {
+    dbPromise = mongoose.connect(process.env.MONGODB_URI, {
+      serverSelectionTimeoutMS: 15000,
+      maxPoolSize: 10,
+      minPoolSize: 0
+    }).catch((err) => {
+      dbPromise = null;
+      throw err;
+    });
+  }
+
+  return dbPromise;
+}
+
+// Health check does not need a database connection.
+app.get("/api/health", (req, res) => {
+  res.json({
+    ok: true,
+    app: "Surendra-info",
+    database: mongoose.connection.readyState === 1
+      ? "connected"
+      : "disconnected",
+    cloudinary: cloudinaryReady() ? "configured" : "missing"
+  });
+});
+
+// Connect database before other API routes.
+app.use("/api", async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    console.error("MongoDB connection error:", err.message);
+
+    res.status(503).json({
+      error: "Database connection unavailable. Please try again."
+    });
+  }
+});
+
+// --------------------------------------------------
+// PROFILE MODEL
+// --------------------------------------------------
 
 const profileSchema = new mongoose.Schema({
-  name: { type: String, default: '' },
-  role: { type: String, default: '' },
-  tagline: { type: String, default: '' },
-  about: { type: String, default: '' },
-  phone: { type: String, default: '' },
-  whatsapp: { type: String, default: '' },
-  email: { type: String, default: '' },
-  github: { type: String, default: '' },
-  location: { type: String, default: '' },
-  photo: { type: String, default: '' },
-  websitePhoto: { type: String, default: '' },
-  websiteUrl: { type: String, default: '' },
-  websiteCaption: { type: String, default: '' },
+  name: { type: String, default: "" },
+  role: { type: String, default: "" },
+  tagline: { type: String, default: "" },
+  about: { type: String, default: "" },
+
+  phone: { type: String, default: "" },
+  whatsapp: { type: String, default: "" },
+  email: { type: String, default: "" },
+  github: { type: String, default: "" },
+  location: { type: String, default: "" },
+
+  photo: { type: String, default: "" },
+  websitePhoto: { type: String, default: "" },
+  websiteUrl: { type: String, default: "" },
+  websiteCaption: { type: String, default: "" },
+
   skills: [{ type: String }],
-  experience: [{ title: String, company: String, period: String, description: String }],
-  education: [{ degree: String, institute: String, year: String, details: String }],
-  projects: [{ title: String, description: String, url: String, image: String }],
-  updatedAt: { type: Date, default: Date.now }
+
+  experience: [{
+    title: String,
+    company: String,
+    period: String,
+    description: String
+  }],
+
+  education: [{
+    degree: String,
+    institute: String,
+    year: String,
+    details: String
+  }],
+
+  projects: [{
+    title: String,
+    description: String,
+    url: String,
+    image: String
+  }]
+
 }, { timestamps: true });
 
-const Profile = mongoose.model('Profile', profileSchema);
+const Profile =
+  mongoose.models.Profile ||
+  mongoose.model("Profile", profileSchema);
 
-function cleanRichText(value='') {
+// --------------------------------------------------
+// RICH TEXT SANITIZATION
+// --------------------------------------------------
+
+function cleanRichText(value = "") {
   return sanitizeHtml(String(value), {
-    allowedTags: ['b','strong','i','em','u','p','br','ul','ol','li','a'],
-    allowedAttributes: { a: ['href','target','rel'] },
-    allowedSchemes: ['http','https','mailto'],
-    transformTags: { 'a': sanitizeHtml.simpleTransform('a', { target: '_blank', rel: 'noopener noreferrer' }) }
+    allowedTags: [
+      "b", "strong", "i", "em", "u",
+      "p", "br", "ul", "ol", "li", "a"
+    ],
+    allowedAttributes: {
+      a: ["href", "target", "rel"]
+    },
+    allowedSchemes: ["http", "https", "mailto"],
+    transformTags: {
+      a: sanitizeHtml.simpleTransform("a", {
+        target: "_blank",
+        rel: "noopener noreferrer"
+      })
+    }
   });
 }
+
+function textValue(value, max = 2000) {
+  return typeof value === "string"
+    ? value.trim().slice(0, max)
+    : "";
+}
+
+// --------------------------------------------------
+// AUTHENTICATION
+// --------------------------------------------------
+
 function auth(req, res, next) {
+  if (!JWT_SECRET || JWT_SECRET.length < 32) {
+    return res.status(503).json({
+      error: "Authentication is not configured."
+    });
+  }
+
   const token = req.cookies.admin_token;
-  if (!token) return res.status(401).json({ error: 'Please sign in again.' });
+
+  if (!token) {
+    return res.status(401).json({
+      error: "Please sign in again."
+    });
+  }
+
   try {
     const data = jwt.verify(token, JWT_SECRET);
-    if (data.role !== 'admin') throw new Error('Invalid role');
+
+    if (data.role !== "admin") {
+      throw new Error("Invalid role");
+    }
+
     next();
   } catch {
-    res.clearCookie('admin_token');
-    return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+    res.clearCookie("admin_token", {
+      httpOnly: true,
+      sameSite: "strict",
+      secure: IS_PRODUCTION,
+      path: "/"
+    });
+
+    return res.status(401).json({
+      error: "Session expired. Please sign in again."
+    });
   }
 }
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false,
-  message: { error: 'Too many attempts. Please wait 15 minutes.' } });
 
-app.get('/api/profile', async (req, res) => {
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: "Too many attempts. Please wait 15 minutes."
+  }
+});
+
+// --------------------------------------------------
+// GET PROFILE
+// --------------------------------------------------
+
+app.get("/api/profile", async (req, res) => {
   try {
     let profile = await Profile.findOne();
-    if (!profile) profile = await Profile.create({});
+
+    if (!profile) {
+      profile = await Profile.create({});
+    }
+
     res.json(profile);
-  } catch (e) { res.status(500).json({ error: 'Could not load portfolio.' }); }
+  } catch (err) {
+    console.error("Profile load error:", err.message);
+
+    res.status(500).json({
+      error: "Could not load portfolio."
+    });
+  }
 });
 
-app.post('/api/login', loginLimiter, async (req, res) => {
+// --------------------------------------------------
+// ADMIN LOGIN
+// --------------------------------------------------
+
+app.post("/api/login", loginLimiter, async (req, res) => {
   try {
-    const password = String(req.body.password || '');
-    const configured = process.env.ADMIN_PASSWORD || '';
-    if (!configured || !password || !crypto.timingSafeEqual(
-      Buffer.from(password.padEnd(Math.max(password.length, configured.length))),
-      Buffer.from(configured.padEnd(Math.max(password.length, configured.length)))
-    ) || password.length !== configured.length) {
-      return res.status(401).json({ error: 'Incorrect password.' });
+    const password = String(req.body.password || "");
+    const configured = process.env.ADMIN_PASSWORD || "";
+
+    if (!JWT_SECRET || JWT_SECRET.length < 32) {
+      return res.status(503).json({
+        error: "Authentication is not configured."
+      });
     }
-    const token = jwt.sign({ role: 'admin' }, JWT_SECRET, { expiresIn: '2h' });
-    res.cookie('admin_token', token, {
-      httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production',
-      maxAge: 2 * 60 * 60 * 1000
+
+    const passwordBuffer = Buffer.from(password);
+    const configuredBuffer = Buffer.from(configured);
+
+    const passwordMatches =
+      configuredBuffer.length > 0 &&
+      passwordBuffer.length === configuredBuffer.length &&
+      crypto.timingSafeEqual(passwordBuffer, configuredBuffer);
+
+    if (!passwordMatches) {
+      return res.status(401).json({
+        error: "Incorrect password."
+      });
+    }
+
+    const token = jwt.sign(
+      { role: "admin" },
+      JWT_SECRET,
+      { expiresIn: "2h" }
+    );
+
+    res.cookie("admin_token", token, {
+      httpOnly: true,
+      sameSite: "strict",
+      secure: IS_PRODUCTION,
+      maxAge: 2 * 60 * 60 * 1000,
+      path: "/"
     });
+
     res.json({ ok: true });
-  } catch { res.status(500).json({ error: 'Login failed.' }); }
+  } catch (err) {
+    console.error("Login error:", err.message);
+
+    res.status(500).json({
+      error: "Login failed."
+    });
+  }
 });
-app.post('/api/logout', (req, res) => {
-  res.clearCookie('admin_token');
+
+// --------------------------------------------------
+// LOGOUT & AUTH CHECK
+// --------------------------------------------------
+
+app.post("/api/logout", (req, res) => {
+  res.clearCookie("admin_token", {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: IS_PRODUCTION,
+    path: "/"
+  });
+
   res.json({ ok: true });
 });
-app.get('/api/auth', auth, (req, res) => res.json({ ok: true }));
 
-const uploadDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-const storage = multer.diskStorage({
-  destination: (_, __, cb) => cb(null, uploadDir),
-  filename: (_, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${Date.now()}-${crypto.randomBytes(5).toString('hex')}${ext}`);
-  }
+app.get("/api/auth", auth, (req, res) => {
+  res.json({ ok: true });
 });
+
+// --------------------------------------------------
+// IMAGE UPLOAD - CLOUDINARY ON LOCAL + VERCEL
+// --------------------------------------------------
+
 const upload = multer({
-  storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (_, file, cb) => {
-    if (/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)) cb(null, true);
-    else cb(new Error('Only JPG, PNG, WEBP or GIF images are allowed.'));
+  storage: multer.memoryStorage(),
+
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+    files: 1
+  },
+
+  fileFilter: (req, file, cb) => {
+    const allowed = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif"
+    ];
+
+    if (allowed.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only JPG, PNG, WEBP or GIF images are allowed."));
+    }
   }
 });
 
-app.post('/api/upload', auth, upload.single('image'), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'Choose an image first.' });
-  res.json({ url: `/uploads/${req.file.filename}` });
-});
+function uploadToCloudinary(buffer) {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "surendra-info",
+        resource_type: "image"
+      },
+      (error, result) => {
+        if (error) {
+          return reject(error);
+        }
 
-app.put('/api/profile', auth, async (req, res) => {
+        if (!result || !result.secure_url) {
+          return reject(new Error("Cloudinary did not return an image URL."));
+        }
+
+        resolve(result.secure_url);
+      }
+    );
+
+    stream.end(buffer);
+  });
+}
+
+app.post(
+  "/api/upload",
+  auth,
+  requireCloudinary,
+  upload.single("image"),
+  async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({
+          error: "Choose an image first."
+        });
+      }
+
+      const imageUrl = await uploadToCloudinary(req.file.buffer);
+
+      res.json({
+        ok: true,
+        url: imageUrl
+      });
+    } catch (err) {
+      console.error("Cloudinary upload error:", err.message);
+
+      res.status(500).json({
+        error: "Image upload failed. Check Cloudinary settings."
+      });
+    }
+  }
+);
+
+// --------------------------------------------------
+// SAVE / UPDATE PROFILE
+// --------------------------------------------------
+
+app.put("/api/profile", auth, async (req, res) => {
   try {
     const b = req.body || {};
-    const profile = await Profile.findOne() || new Profile();
-    const textFields = ['name','role','tagline','phone','whatsapp','email','github','location','photo','websitePhoto','websiteUrl','websiteCaption'];
-    textFields.forEach(k => { if (typeof b[k] === 'string') profile[k] = b[k].trim().slice(0, 2000); });
-    if (typeof b.about === 'string') profile.about = cleanRichText(b.about);
-    if (Array.isArray(b.skills)) profile.skills = b.skills.filter(x => typeof x === 'string').slice(0, 40).map(x => x.slice(0,80));
-    if (Array.isArray(b.experience)) profile.experience = b.experience.slice(0,30).map(x => ({
-      title: String(x.title||'').slice(0,150), company: String(x.company||'').slice(0,150),
-      period: String(x.period||'').slice(0,100), description: cleanRichText(x.description||'')
-    }));
-    if (Array.isArray(b.education)) profile.education = b.education.slice(0,20).map(x => ({
-      degree: String(x.degree||'').slice(0,150), institute: String(x.institute||'').slice(0,200),
-      year: String(x.year||'').slice(0,80), details: cleanRichText(x.details||'')
-    }));
-    if (Array.isArray(b.projects)) profile.projects = b.projects.slice(0,30).map(x => ({
-      title: String(x.title||'').slice(0,150), description: cleanRichText(x.description||''),
-      url: String(x.url||'').slice(0,1000), image: String(x.image||'').slice(0,1000)
-    }));
-    profile.updatedAt = new Date();
+
+    let profile = await Profile.findOne();
+
+    if (!profile) {
+      profile = new Profile();
+    }
+
+    const textFields = [
+      "name", "role", "tagline",
+      "phone", "whatsapp", "email",
+      "github", "location",
+      "photo", "websitePhoto",
+      "websiteUrl", "websiteCaption"
+    ];
+
+    textFields.forEach((key) => {
+      if (typeof b[key] === "string") {
+        profile[key] = b[key].trim().slice(0, 2000);
+      }
+    });
+
+    if (typeof b.about === "string") {
+      profile.about = cleanRichText(b.about);
+    }
+
+    if (Array.isArray(b.skills)) {
+      profile.skills = b.skills
+        .filter(x => typeof x === "string")
+        .slice(0, 40)
+        .map(x => x.trim().slice(0, 80));
+    }
+
+    if (Array.isArray(b.experience)) {
+      profile.experience = b.experience
+        .slice(0, 30)
+        .filter(x => x && typeof x === "object")
+        .map(x => ({
+          title: textValue(x.title, 150),
+          company: textValue(x.company, 150),
+          period: textValue(x.period, 100),
+          description: cleanRichText(x.description || "")
+        }));
+    }
+
+    if (Array.isArray(b.education)) {
+      profile.education = b.education
+        .slice(0, 20)
+        .filter(x => x && typeof x === "object")
+        .map(x => ({
+          degree: textValue(x.degree, 150),
+          institute: textValue(x.institute, 200),
+          year: textValue(x.year, 80),
+          details: cleanRichText(x.details || "")
+        }));
+    }
+
+    if (Array.isArray(b.projects)) {
+      profile.projects = b.projects
+        .slice(0, 30)
+        .filter(x => x && typeof x === "object")
+        .map(x => ({
+          title: textValue(x.title, 150),
+          description: cleanRichText(x.description || ""),
+          url: textValue(x.url, 1000),
+          image: textValue(x.image, 1000)
+        }));
+    }
+
     await profile.save();
-    res.json({ ok: true, profile });
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({ error: 'Could not save portfolio.' });
+
+    res.json({
+      ok: true,
+      profile
+    });
+  } catch (err) {
+    console.error("Profile save error:", err.message);
+
+    res.status(500).json({
+      error: "Could not save portfolio."
+    });
   }
 });
+
+// --------------------------------------------------
+// API NOT FOUND
+// --------------------------------------------------
+
+app.use("/api", (req, res) => {
+  res.status(404).json({
+    error: "API endpoint not found."
+  });
+});
+
+// --------------------------------------------------
+// ERROR HANDLER
+// --------------------------------------------------
 
 app.use((err, req, res, next) => {
-  if (err instanceof multer.MulterError || err.message?.includes('images')) {
-    return res.status(400).json({ error: err.message });
+  console.error("Request error:", err.message);
+
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({
+      error: err.code === "LIMIT_FILE_SIZE"
+        ? "Image size must be below 5 MB."
+        : err.message
+    });
   }
-  next(err);
+
+  if (err.message && err.message.includes("Only JPG")) {
+    return res.status(400).json({
+      error: err.message
+    });
+  }
+
+  res.status(500).json({
+    error: "Something went wrong."
+  });
 });
-app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
-mongoose.connect(process.env.MONGODB_URI)
-  .then(() => {
-    console.log('MongoDB connected');
+// --------------------------------------------------
+// FRONTEND FALLBACK - EXPRESS 4 & 5 COMPATIBLE
+// --------------------------------------------------
 
-    if (!process.env.VERCEL) {
+app.use((req, res, next) => {
+  if (req.method !== "GET") {
+    return next();
+  }
+
+  res.sendFile(path.join(publicDir, "index.html"), (err) => {
+    if (err) next(err);
+  });
+});
+
+// --------------------------------------------------
+// LOCAL SERVER / VERCEL
+// --------------------------------------------------
+
+if (!IS_VERCEL) {
+  connectDB()
+    .then(() => {
+      console.log("MongoDB connected");
+
       app.listen(PORT, () => {
         console.log(`Portfolio running at http://localhost:${PORT}`);
       });
-    }
-  })
-  .catch(err => {
-    console.error('MongoDB connection failed:', err.message);
-  });
+    })
+    .catch((err) => {
+      console.error("MongoDB connection failed:", err.message);
+      process.exit(1);
+    });
+}
 
 module.exports = app;

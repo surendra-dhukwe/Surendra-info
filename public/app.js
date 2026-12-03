@@ -1,99 +1,1070 @@
-const $ = (s, root=document) => root.querySelector(s);
-const $$ = (s, root=document) => [...root.querySelectorAll(s)];
+
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
 let profile = {};
-let profilePhotoUrl = '', websitePhotoUrl = '';
-let secretClicks = 0, clickTimer;
-const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const safeUrl = value => {
-  try { const u = new URL(value); return ['http:','https:','mailto:','tel:'].includes(u.protocol) ? u.href : ''; }
-  catch { return ''; }
-};
-const showModal = id => { $('#'+id).classList.add('open'); $('#'+id).setAttribute('aria-hidden','false'); };
-const hideModal = id => { $('#'+id).classList.remove('open'); $('#'+id).setAttribute('aria-hidden','true'); };
-function toast(msg){ const t=$('#toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500); }
-function rich(html){ return html || '<span class="empty-copy">Add details in edit mode.</span>'; }
-function render(p){
-  profile=p||{};
-  const name=p.name||'Your Name';
-  $('#name').innerHTML=`${escapeHtml(name)}<span>.</span>`;
-  $('#navName').textContent=p.name||'Surendra'; $('#footerName').textContent=name;
-  $('#role').textContent=p.role||'Your professional role';
-  $('#tagline').textContent=p.tagline||'A short professional introduction will appear here.';
-  $('#about').innerHTML=p.about||'Your professional summary will appear here.';
-  if(p.photo){$('#photo').src=p.photo;$('#photo').hidden=false;$('#photoPlaceholder').hidden=true;}
-  else{$('#photo').hidden=true;$('#photoPlaceholder').hidden=false;}
-  $('#skills').innerHTML=(p.skills||[]).length?p.skills.map(x=>`<span class="chip">${escapeHtml(x)}</span>`).join(''):'<span class="muted">Add your skills in edit mode.</span>';
-  $('#experience').innerHTML=(p.experience||[]).length?p.experience.map(x=>`<div class="timeline-item"><h4 class="item-title">${escapeHtml(x.title)}</h4><div class="item-meta">${escapeHtml(x.company)}${x.period?' · '+escapeHtml(x.period):''}</div><div class="item-desc">${x.description||''}</div></div>`).join(''):'Your work experience will appear here.';
-  $('#education').innerHTML=(p.education||[]).length?p.education.map(x=>`<div class="info-card"><h4>${escapeHtml(x.degree)}</h4><p>${escapeHtml(x.institute)}${x.year?' · '+escapeHtml(x.year):''}</p><div class="item-desc">${x.details||''}</div></div>`).join(''):'Your education details will appear here.';
-  const projects=p.projects||[];
-  $('#projectsList').innerHTML=projects.length?projects.map(x=>`<article class="project-card">${x.image?`<img class="project-image" src="${escapeHtml(x.image)}" alt="">`:''}<h4>${escapeHtml(x.title)}</h4><div class="item-desc">${x.description||''}</div>${safeUrl(x.url)?`<p><a class="text-link" href="${escapeHtml(safeUrl(x.url))}" target="_blank" rel="noopener">View project ↗</a></p>`:''}</article>`).join(''):'Your projects and website links will appear here.';
-  const featured=!!(p.websiteUrl||p.websitePhoto||p.websiteCaption);
-  $('#websiteFeature').hidden=!featured;
-  if(featured){$('#websitePhoto').hidden=!p.websitePhoto;if(p.websitePhoto)$('#websitePhoto').src=p.websitePhoto;$('#websiteCaption').textContent=p.websiteCaption||'Featured website';const u=safeUrl(p.websiteUrl);$('#websiteUrl').hidden=!u;if(u)$('#websiteUrl').href=u;}
-  const links=[];
-  if(p.phone)links.push(['☎','Phone',`tel:${p.phone.replace(/[^\d+]/g,'')}`]);
-  if(p.whatsapp)links.push(['◉','WhatsApp',`https://wa.me/${p.whatsapp.replace(/\D/g,'')}`]);
-  if(p.email)links.push(['✉','Gmail',`mailto:${p.email}`]);
-  if(p.github&&safeUrl(p.github))links.push(['⌘','GitHub',safeUrl(p.github)]);
-  if(p.websiteUrl&&safeUrl(p.websiteUrl))links.push(['↗','Website',safeUrl(p.websiteUrl)]);
-  if(p.location)links.push(['⌖','Location',null,p.location]);
-  $('#contactLinks').innerHTML=links.map(([icon,label,url,plain])=>url?`<a class="contact-link" href="${escapeHtml(url)}" target="${url.startsWith('mailto:')||url.startsWith('tel:')?'_self':'_blank'}" rel="noopener">${icon} ${label}</a>`:`<span class="contact-link">${icon} ${escapeHtml(plain)}</span>`).join('')||'<span class="muted">Contact details will appear here.</span>';
-  $('#year').textContent=new Date().getFullYear();
+let profilePhotoUrl = '';
+let websitePhotoUrl = '';
+let secretClicks = 0;
+let clickTimer = null;
+let isSaving = false;
+
+const escapeHtml = value =>
+  String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[char]);
+
+function safeUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    return ['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol)
+      ? url.href
+      : '';
+  } catch {
+    return '';
+  }
 }
-async function load(){try{const r=await fetch('/api/profile');if(!r.ok)throw 0;render(await r.json());}catch{toast('Could not connect to server. Check MongoDB.');}}
-$('#secretButton').addEventListener('click',()=>{
-  secretClicks++;clearTimeout(clickTimer);
-  clickTimer=setTimeout(()=>secretClicks=0,1200);
-  if(secretClicks>=3){secretClicks=0;showModal('loginModal');setTimeout(()=>$('#password').focus(),100);}
-});
-$$('[data-close]').forEach(b=>b.addEventListener('click',()=>hideModal(b.dataset.close)));
-$$('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)hideModal(m.id);}));
-$('#loginForm').addEventListener('submit',async e=>{
-  e.preventDefault();$('#loginError').textContent='';
-  try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('#password').value})});const d=await r.json();if(!r.ok)throw Error(d.error);hideModal('loginModal');$('#password').value='';await openEditor();}
-  catch(err){$('#loginError').textContent=err.message||'Login failed.';}
-});
-async function openEditor(){
-  const r=await fetch('/api/auth');if(!r.ok){showModal('loginModal');return;}
-  fillEditor(profile);showModal('editorModal');
+
+function safeWebUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    return ['http:', 'https:'].includes(url.protocol)
+      ? url.href
+      : '';
+  } catch {
+    return '';
+  }
 }
-function setVal(name,val){const el=$(`[name="${name}"]`);if(el)el.value=val||'';}
-function fillEditor(p){
-  ['name','role','tagline','phone','whatsapp','email','github','location','websiteUrl','websiteCaption'].forEach(k=>setVal(k,p[k]));
-  $('#aboutEditor').innerHTML=p.about||'';
-  profilePhotoUrl=p.photo||'';websitePhotoUrl=p.websitePhoto||'';
-  preview('#profilePreview',profilePhotoUrl);preview('#websitePreview',websitePhotoUrl);
-  $('#skillsEditor').innerHTML='';(p.skills||[]).forEach(addSkillRow);
-  $('#experienceEditor').innerHTML='';(p.experience||[]).forEach(addExperienceRow);
-  $('#educationEditor').innerHTML='';(p.education||[]).forEach(addEducationRow);
-  $('#projectsEditor').innerHTML='';(p.projects||[]).forEach(addProjectRow);
-  if(!(p.skills||[]).length)addSkillRow('');
+
+/* Allow only basic formatting in rich text fields */
+function cleanRichHtml(html) {
+  const doc = new DOMParser().parseFromString(
+    String(html || ''),
+    'text/html'
+  );
+
+  const allowedTags = new Set([
+    'P', 'BR', 'B', 'STRONG', 'I', 'EM',
+    'U', 'UL', 'OL', 'LI', 'A'
+  ]);
+
+  function cleanNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return escapeHtml(node.textContent);
+    }
+
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return '';
+    }
+
+    const tag = node.tagName;
+    const children = [...node.childNodes]
+      .map(cleanNode)
+      .join('');
+
+    if (!allowedTags.has(tag)) {
+      return children;
+    }
+
+    if (tag === 'BR') {
+      return '<br>';
+    }
+
+    if (tag === 'A') {
+      const href = safeWebUrl(node.getAttribute('href'));
+
+      if (!href) {
+        return children;
+      }
+
+      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${children}</a>`;
+    }
+
+    return `<${tag.toLowerCase()}>${children}</${tag.toLowerCase()}>`;
+  }
+
+  return [...doc.body.childNodes]
+    .map(cleanNode)
+    .join('');
 }
-function preview(sel,url){$(sel).innerHTML=url?`<img src="${escapeHtml(url)}" alt="Preview">`:'No image selected';}
-function removeButton(){return '<button type="button" class="delete-item">Delete</button>';}
-function addSkillRow(v=''){const d=document.createElement('div');d.className='repeat-item';d.innerHTML=`<input class="wide skill-value" placeholder="Skill name" value="${escapeHtml(v)}">${removeButton()}`;$('#skillsEditor').append(d);wireDelete(d);}
-function addExperienceRow(x={}){const d=document.createElement('div');d.className='repeat-item';d.innerHTML=`<input class="exp-title" placeholder="Job title / role" value="${escapeHtml(x.title||'')}"><input class="exp-company" placeholder="Company" value="${escapeHtml(x.company||'')}"><input class="exp-period" placeholder="Period" value="${escapeHtml(x.period||'')}"><textarea class="wide exp-desc" rows="2" placeholder="Description (bold/italic HTML supported)">${escapeHtml(x.description||'')}</textarea>${removeButton()}`;$('#experienceEditor').append(d);wireDelete(d);}
-function addEducationRow(x={}){const d=document.createElement('div');d.className='repeat-item';d.innerHTML=`<input class="edu-degree" placeholder="Degree / course" value="${escapeHtml(x.degree||'')}"><input class="edu-institute" placeholder="Institute" value="${escapeHtml(x.institute||'')}"><input class="edu-year" placeholder="Year" value="${escapeHtml(x.year||'')}"><textarea class="wide edu-details" rows="2" placeholder="Details">${escapeHtml(x.details||'')}</textarea>${removeButton()}`;$('#educationEditor').append(d);wireDelete(d);}
-function addProjectRow(x={}){const d=document.createElement('div');d.className='repeat-item';d.innerHTML=`<input class="project-title" placeholder="Project title" value="${escapeHtml(x.title||'')}"><input class="project-url" placeholder="Website / GitHub URL" value="${escapeHtml(x.url||'')}"><textarea class="wide project-desc" rows="2" placeholder="Project description">${escapeHtml(x.description||'')}</textarea><input class="wide project-image" placeholder="Image URL (optional)" value="${escapeHtml(x.image||'')}">${removeButton()}`;$('#projectsEditor').append(d);wireDelete(d);}
-function wireDelete(d){$('.delete-item',d).addEventListener('click',()=>d.remove());}
-$('#addSkill').onclick=()=>addSkillRow('');$('#addExperience').onclick=()=>addExperienceRow();$('#addEducation').onclick=()=>addEducationRow();$('#addProject').onclick=()=>addProjectRow();
-$$('.tab').forEach(b=>b.addEventListener('click',()=>{$$('.tab').forEach(x=>x.classList.toggle('active',x===b));$$('.tab-panel').forEach(x=>x.classList.toggle('active',x.id===b.dataset.tab));}));
-$$('[data-format]').forEach(b=>b.addEventListener('click',()=>{const cmd=b.dataset.format;$('#aboutEditor').focus();document.execCommand(cmd,false,null);}));
-async function upload(input,previewSel){const file=input.files[0];if(!file)return '';if(file.size>5*1024*1024){toast('Image must be under 5 MB.');input.value='';return '';}const fd=new FormData();fd.append('image',file);const r=await fetch('/api/upload',{method:'POST',body:fd});const d=await r.json();if(!r.ok)throw Error(d.error);preview(previewSel,d.url);return d.url;}
-$('#profileUpload').addEventListener('change',async()=>{try{profilePhotoUrl=await upload($('#profileUpload'),'#profilePreview')||profilePhotoUrl;}catch(e){toast(e.message);}});
-$('#websiteUpload').addEventListener('change',async()=>{try{websitePhotoUrl=await upload($('#websiteUpload'),'#websitePreview')||websitePhotoUrl;}catch(e){toast(e.message);}});
-$('#editorForm').addEventListener('submit',async e=>{
-  e.preventDefault();$('#saveStatus').textContent='Saving…';
-  const val=n=>$(`[name="${n}"]`).value.trim();
-  const data={};
-  ['name','role','tagline','phone','whatsapp','email','github','location','websiteUrl','websiteCaption'].forEach(k=>data[k]=val(k));
-  data.about=$('#aboutEditor').innerHTML;data.photo=profilePhotoUrl;data.websitePhoto=websitePhotoUrl;
-  data.skills=$$('.skill-value',$('#skillsEditor')).map(x=>x.value.trim()).filter(Boolean);
-  data.experience=$$('.repeat-item',$('#experienceEditor')).map(d=>({title:$('.exp-title',d).value,company:$('.exp-company',d).value,period:$('.exp-period',d).value,description:$('.exp-desc',d).value})).filter(x=>x.title||x.company||x.description);
-  data.education=$$('.repeat-item',$('#educationEditor')).map(d=>({degree:$('.edu-degree',d).value,institute:$('.edu-institute',d).value,year:$('.edu-year',d).value,details:$('.edu-details',d).value})).filter(x=>x.degree||x.institute);
-  data.projects=$$('.repeat-item',$('#projectsEditor')).map(d=>({title:$('.project-title',d).value,url:$('.project-url',d).value,description:$('.project-desc',d).value,image:$('.project-image',d).value})).filter(x=>x.title||x.description);
-  try{const r=await fetch('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const d=await r.json();if(!r.ok)throw Error(d.error);render(d.profile);$('#saveStatus').textContent='Saved';toast('Portfolio updated successfully.');}
-  catch(err){$('#saveStatus').textContent=err.message||'Save failed';}
+
+function showModal(id) {
+  const modal = $('#' + id);
+  if (!modal) return;
+
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+function hideModal(id) {
+  const modal = $('#' + id);
+  if (!modal) return;
+
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+function toast(message) {
+  const element = $('#toast');
+  if (!element) return;
+
+  element.textContent = message;
+  element.classList.add('show');
+
+  setTimeout(() => {
+    element.classList.remove('show');
+  }, 2500);
+}
+
+async function responseData(response) {
+  let data = {};
+
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data.error || `Request failed (${response.status})`
+    );
+  }
+
+  return data;
+}
+
+/* =========================
+   PUBLIC PORTFOLIO RENDER
+========================= */
+
+function render(input) {
+  const p = input || {};
+  profile = p;
+
+  const name = p.name || 'Your Name';
+
+  $('#name').innerHTML =
+    `${escapeHtml(name)}<span>.</span>`;
+
+  $('#navName').textContent = p.name || 'Surendra';
+  $('#footerName').textContent = name;
+  $('#role').textContent = p.role || 'Your professional role';
+
+  $('#tagline').textContent =
+    p.tagline || 'A short professional introduction will appear here.';
+
+  $('#about').innerHTML = p.about
+    ? cleanRichHtml(p.about)
+    : 'Your professional summary will appear here.';
+
+  /* Profile photo */
+  if (p.photo && safeWebUrl(p.photo)) {
+    $('#photo').src = p.photo;
+    $('#photo').hidden = false;
+    $('#photoPlaceholder').hidden = true;
+  } else {
+    $('#photo').hidden = true;
+    $('#photoPlaceholder').hidden = false;
+  }
+
+  /* Skills */
+  const skills = Array.isArray(p.skills) ? p.skills : [];
+
+  $('#skills').innerHTML = skills.length
+    ? skills.map(skill =>
+        `<span class="chip">${escapeHtml(skill)}</span>`
+      ).join('')
+    : '<span class="muted">Add your skills in edit mode.</span>';
+
+  /* Experience */
+  const experience = Array.isArray(p.experience)
+    ? p.experience
+    : [];
+
+  $('#experience').innerHTML = experience.length
+    ? experience.map(item => `
+        <div class="timeline-item">
+          <h4 class="item-title">${escapeHtml(item.title)}</h4>
+          <div class="item-meta">
+            ${escapeHtml(item.company)}
+            ${item.period ? ' · ' + escapeHtml(item.period) : ''}
+          </div>
+          <div class="item-desc">
+            ${cleanRichHtml(item.description || '')}
+          </div>
+        </div>
+      `).join('')
+    : 'Your work experience will appear here.';
+
+  /* Education */
+  const education = Array.isArray(p.education)
+    ? p.education
+    : [];
+
+  $('#education').innerHTML = education.length
+    ? education.map(item => `
+        <div class="info-card">
+          <h4>${escapeHtml(item.degree)}</h4>
+          <p>
+            ${escapeHtml(item.institute)}
+            ${item.year ? ' · ' + escapeHtml(item.year) : ''}
+          </p>
+          <div class="item-desc">
+            ${cleanRichHtml(item.details || '')}
+          </div>
+        </div>
+      `).join('')
+    : 'Your education details will appear here.';
+
+  /* Projects */
+  const projects = Array.isArray(p.projects)
+    ? p.projects
+    : [];
+
+  $('#projectsList').innerHTML = projects.length
+    ? projects.map(item => {
+        const projectUrl = safeWebUrl(item.url);
+        const imageUrl = safeWebUrl(item.image);
+
+        return `
+          <article class="project-card">
+            ${imageUrl
+              ? `<img class="project-image"
+                      src="${escapeHtml(imageUrl)}"
+                      alt="${escapeHtml(item.title || 'Project image')}"
+                      loading="lazy">`
+              : ''
+            }
+
+            <h4>${escapeHtml(item.title || 'Project')}</h4>
+
+            <div class="item-desc">
+              ${escapeHtml(item.description || '')}
+            </div>
+
+            ${projectUrl
+              ? `<p>
+                   <a class="text-link"
+                      href="${escapeHtml(projectUrl)}"
+                      target="_blank"
+                      rel="noopener noreferrer">
+                      View project ↗
+                   </a>
+                 </p>`
+              : ''
+            }
+          </article>
+        `;
+      }).join('')
+    : 'Your projects and website links will appear here.';
+
+  /* Featured website */
+  const featured = !!(
+    p.websiteUrl ||
+    p.websitePhoto ||
+    p.websiteCaption
+  );
+
+  $('#websiteFeature').hidden = !featured;
+
+  if (featured) {
+    const websiteImage = safeWebUrl(p.websitePhoto);
+    const websiteLink = safeWebUrl(p.websiteUrl);
+
+    $('#websitePhoto').hidden = !websiteImage;
+
+    if (websiteImage) {
+      $('#websitePhoto').src = websiteImage;
+    } else {
+      $('#websitePhoto').removeAttribute('src');
+    }
+
+    $('#websiteCaption').textContent =
+      p.websiteCaption || 'Featured website';
+
+    $('#websiteUrl').hidden = !websiteLink;
+
+    if (websiteLink) {
+      $('#websiteUrl').href = websiteLink;
+    }
+  }
+
+  /* Contact links */
+  const links = [];
+
+  if (p.phone) {
+    links.push([
+      '☎',
+      'Phone',
+      `tel:${p.phone.replace(/[^\d+]/g, '')}`
+    ]);
+  }
+
+  if (p.whatsapp) {
+    links.push([
+      '◉',
+      'WhatsApp',
+      `https://wa.me/${p.whatsapp.replace(/\D/g, '')}`
+    ]);
+  }
+
+  if (p.email) {
+    links.push(['✉', 'Gmail', `mailto:${p.email}`]);
+  }
+
+  if (p.github && safeWebUrl(p.github)) {
+    links.push(['⌘', 'GitHub', safeWebUrl(p.github)]);
+  }
+
+  if (p.websiteUrl && safeWebUrl(p.websiteUrl)) {
+    links.push(['↗', 'Website', safeWebUrl(p.websiteUrl)]);
+  }
+
+  if (p.location) {
+    links.push(['⌖', 'Location', null, p.location]);
+  }
+
+  $('#contactLinks').innerHTML = links.length
+    ? links.map(([icon, label, url, plain]) => {
+        if (!url) {
+          return `
+            <span class="contact-link">
+              ${icon} ${escapeHtml(plain)}
+            </span>
+          `;
+        }
+
+        const isExternal =
+          url.startsWith('http://') ||
+          url.startsWith('https://');
+
+        return `
+          <a class="contact-link"
+             href="${escapeHtml(url)}"
+             target="${isExternal ? '_blank' : '_self'}"
+             rel="noopener noreferrer">
+            ${icon} ${label}
+          </a>
+        `;
+      }).join('')
+    : '<span class="muted">Contact details will appear here.</span>';
+
+  $('#year').textContent = new Date().getFullYear();
+}
+
+/* =========================
+   LOAD PROFILE
+========================= */
+
+async function load() {
+  try {
+    const response = await fetch('/api/profile');
+    const data = await responseData(response);
+
+    render(data);
+  } catch (error) {
+    console.error('Profile loading error:', error);
+    toast('Could not connect to server. Check MongoDB.');
+  }
+}
+
+/* =========================
+   SECRET ADMIN BUTTON
+========================= */
+
+$('#secretButton').addEventListener('click', () => {
+  secretClicks++;
+  clearTimeout(clickTimer);
+
+  clickTimer = setTimeout(() => {
+    secretClicks = 0;
+  }, 1200);
+
+  if (secretClicks >= 3) {
+    secretClicks = 0;
+    showModal('loginModal');
+
+    setTimeout(() => {
+      $('#password').focus();
+    }, 100);
+  }
 });
-$('#logoutButton').addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST'});hideModal('editorModal');toast('Signed out.');});
+
+/* =========================
+   MODAL CLOSE
+========================= */
+
+$$('[data-close]').forEach(button => {
+  button.addEventListener('click', () => {
+    hideModal(button.dataset.close);
+  });
+});
+
+$$('.modal').forEach(modal => {
+  modal.addEventListener('click', event => {
+    if (event.target === modal) {
+      hideModal(modal.id);
+    }
+  });
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    $$('.modal.open').forEach(modal => {
+      hideModal(modal.id);
+    });
+  }
+});
+
+/* =========================
+   ADMIN LOGIN
+========================= */
+
+$('#loginForm').addEventListener('submit', async event => {
+  event.preventDefault();
+
+  $('#loginError').textContent = '';
+
+  const loginButton = $('#loginForm button[type="submit"]');
+  loginButton.disabled = true;
+
+  try {
+    const response = await fetch('/api/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        password: $('#password').value
+      })
+    });
+
+    await responseData(response);
+
+    hideModal('loginModal');
+    $('#password').value = '';
+
+    await openEditor();
+
+  } catch (error) {
+    $('#loginError').textContent =
+      error.message || 'Login failed.';
+
+  } finally {
+    loginButton.disabled = false;
+  }
+});
+
+/* =========================
+   OPEN EDITOR
+========================= */
+
+async function openEditor() {
+  try {
+    const response = await fetch('/api/auth');
+
+    if (!response.ok) {
+      showModal('loginModal');
+      return;
+    }
+
+    fillEditor(profile);
+    showModal('editorModal');
+
+  } catch (error) {
+    console.error('Editor authentication error:', error);
+    toast('Could not verify admin session.');
+  }
+}
+
+function setVal(name, value) {
+  const element = $(`[name="${name}"]`);
+
+  if (element) {
+    element.value = value ?? '';
+  }
+}
+
+/* =========================
+   FILL EDITOR
+========================= */
+
+function fillEditor(p = {}) {
+  [
+    'name',
+    'role',
+    'tagline',
+    'phone',
+    'whatsapp',
+    'email',
+    'github',
+    'location',
+    'websiteUrl',
+    'websiteCaption'
+  ].forEach(key => {
+    setVal(key, p[key]);
+  });
+
+  $('#aboutEditor').innerHTML =
+    p.about ? cleanRichHtml(p.about) : '';
+
+  profilePhotoUrl = p.photo || '';
+  websitePhotoUrl = p.websitePhoto || '';
+
+  preview('#profilePreview', profilePhotoUrl);
+  preview('#websitePreview', websitePhotoUrl);
+
+  $('#skillsEditor').innerHTML = '';
+  (Array.isArray(p.skills) ? p.skills : [])
+    .forEach(addSkillRow);
+
+  $('#experienceEditor').innerHTML = '';
+  (Array.isArray(p.experience) ? p.experience : [])
+    .forEach(addExperienceRow);
+
+  $('#educationEditor').innerHTML = '';
+  (Array.isArray(p.education) ? p.education : [])
+    .forEach(addEducationRow);
+
+  $('#projectsEditor').innerHTML = '';
+  (Array.isArray(p.projects) ? p.projects : [])
+    .forEach(addProjectRow);
+
+  if (!(p.skills || []).length) {
+    addSkillRow('');
+  }
+}
+
+/* =========================
+   IMAGE PREVIEW
+========================= */
+
+function preview(selector, url) {
+  const element = $(selector);
+  const validUrl = safeWebUrl(url);
+
+  element.innerHTML = validUrl
+    ? `<img src="${escapeHtml(validUrl)}" alt="Preview">`
+    : 'No image selected';
+}
+
+/* =========================
+   DELETE BUTTON
+========================= */
+
+function removeButton() {
+  return `
+    <button type="button" class="delete-item">
+      Delete
+    </button>
+  `;
+}
+
+function wireDelete(element) {
+  const button = $('.delete-item', element);
+
+  if (!button) return;
+
+  button.addEventListener('click', () => {
+    element.remove();
+  });
+}
+
+/* =========================
+   SKILLS
+========================= */
+
+function addSkillRow(value = '') {
+  const element = document.createElement('div');
+
+  element.className = 'repeat-item';
+
+  element.innerHTML = `
+    <input
+      class="wide skill-value"
+      placeholder="Skill name"
+      value="${escapeHtml(value)}"
+    >
+    ${removeButton()}
+  `;
+
+  $('#skillsEditor').append(element);
+  wireDelete(element);
+}
+
+/* =========================
+   EXPERIENCE
+========================= */
+
+function addExperienceRow(item = {}) {
+  const element = document.createElement('div');
+
+  element.className = 'repeat-item';
+
+  element.innerHTML = `
+    <input
+      class="exp-title"
+      placeholder="Job title / role"
+      value="${escapeHtml(item.title || '')}"
+    >
+
+    <input
+      class="exp-company"
+      placeholder="Company"
+      value="${escapeHtml(item.company || '')}"
+    >
+
+    <input
+      class="exp-period"
+      placeholder="Period"
+      value="${escapeHtml(item.period || '')}"
+    >
+
+    <textarea
+      class="wide exp-desc"
+      rows="2"
+      placeholder="Description (bold/italic HTML supported)"
+    >${escapeHtml(item.description || '')}</textarea>
+
+    ${removeButton()}
+  `;
+
+  $('#experienceEditor').append(element);
+  wireDelete(element);
+}
+
+/* =========================
+   EDUCATION
+========================= */
+
+function addEducationRow(item = {}) {
+  const element = document.createElement('div');
+
+  element.className = 'repeat-item';
+
+  element.innerHTML = `
+    <input
+      class="edu-degree"
+      placeholder="Degree / course"
+      value="${escapeHtml(item.degree || '')}"
+    >
+
+    <input
+      class="edu-institute"
+      placeholder="Institute"
+      value="${escapeHtml(item.institute || '')}"
+    >
+
+    <input
+      class="edu-year"
+      placeholder="Year"
+      value="${escapeHtml(item.year || '')}"
+    >
+
+    <textarea
+      class="wide edu-details"
+      rows="2"
+      placeholder="Details"
+    >${escapeHtml(item.details || '')}</textarea>
+
+    ${removeButton()}
+  `;
+
+  $('#educationEditor').append(element);
+  wireDelete(element);
+}
+
+/* =========================
+   PROJECTS - MULTIPLE ROW FIX
+========================= */
+
+
+function addProjectRow(x = {}) {
+  const d = document.createElement('div');
+  d.className = 'repeat-item project-repeat-item';
+  d.dataset.imageUrl = x.image || '';
+
+  d.innerHTML = `
+    <input class="project-title"
+      placeholder="Project title"
+      value="${escapeHtml(x.title || '')}">
+
+    <input class="project-url"
+      placeholder="Website / GitHub URL"
+      value="${escapeHtml(x.url || '')}">
+
+    <textarea class="wide project-desc"
+      rows="2"
+      placeholder="Project description">${escapeHtml(x.description || '')}</textarea>
+
+    <div class="wide project-upload-row">
+      <label class="project-file-label">
+        Project image
+        <input class="project-image-file"
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif">
+      </label>
+
+      <div class="project-image-preview">
+        ${x.image
+          ? `<img src="${escapeHtml(x.image)}" alt="Project preview">`
+          : '<span>No image selected</span>'}
+      </div>
+    </div>
+
+    ${removeButton()}
+  `;
+
+  $('#projectsEditor').append(d);
+  wireDelete(d);
+
+  const fileInput = $('.project-image-file', d);
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast('Image must be under 5 MB.');
+      fileInput.value = '';
+      return;
+    }
+
+    const previewBox = $('.project-image-preview', d);
+    previewBox.innerHTML = '<span>Uploading image...</span>';
+
+    try {
+      const fd = new FormData();
+      fd.append('image', file);
+
+      const response = await fetch('/api/upload', {
+        method: 'POST',
+        body: fd
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Image upload failed.');
+      }
+
+      d.dataset.imageUrl = result.url;
+
+      previewBox.innerHTML = `
+        <img src="${escapeHtml(result.url)}"
+          alt="Project preview"
+          onerror="this.style.display='none';this.parentElement.textContent='Preview unavailable';">
+      `;
+
+      toast('Project image uploaded successfully.');
+      fileInput.value = '';
+
+    } catch (error) {
+      previewBox.textContent = 'Upload failed. Please try again.';
+      toast(error.message || 'Image upload failed.');
+    }
+  });
+}
+
+
+/* =========================
+   ADD BUTTONS
+========================= */
+
+$('#addSkill').addEventListener('click', () => {
+  addSkillRow('');
+});
+
+$('#addExperience').addEventListener('click', () => {
+  addExperienceRow();
+});
+
+$('#addEducation').addEventListener('click', () => {
+  addEducationRow();
+});
+
+$('#addProject').addEventListener('click', () => {
+  addProjectRow();
+
+  /* Bring the new project card into view */
+  const cards = $$('.project-repeat-item', $('#projectsEditor'));
+  const latestCard = cards[cards.length - 1];
+
+  if (latestCard) {
+    latestCard.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest'
+    });
+
+    $('.project-title', latestCard).focus();
+  }
+});
+
+/* =========================
+   EDITOR TABS
+========================= */
+
+$$('.tab').forEach(button => {
+  button.addEventListener('click', () => {
+    $$('.tab').forEach(tab => {
+      tab.classList.toggle('active', tab === button);
+    });
+
+    $$('.tab-panel').forEach(panel => {
+      panel.classList.toggle(
+        'active',
+        panel.id === button.dataset.tab
+      );
+    });
+  });
+});
+
+/* =========================
+   ABOUT TEXT FORMATTING
+========================= */
+
+$$('[data-format]').forEach(button => {
+  button.addEventListener('click', () => {
+    const command = button.dataset.format;
+
+    $('#aboutEditor').focus();
+
+    document.execCommand(command, false, null);
+  });
+});
+
+/* =========================
+   IMAGE UPLOAD
+========================= */
+
+async function upload(input, previewSel) {
+  const file = input.files?.[0];
+  if (!file) return '';
+
+  if (!file.type.startsWith('image/')) {
+    toast('Please select a valid image.');
+    input.value = '';
+    return '';
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    toast('Image must be under 5 MB.');
+    input.value = '';
+    return '';
+  }
+
+  try {
+    const fd = new FormData();
+    fd.append('image', file);
+
+    const r = await fetch('/api/upload', {
+      method: 'POST',
+      body: fd,
+      credentials: 'include'
+    });
+
+    const d = await r.json().catch(() => ({}));
+
+    if (!r.ok) {
+      throw new Error(d.error || `Upload failed (${r.status})`);
+    }
+
+    const imageUrl = d.url || d.secure_url;
+
+    if (!imageUrl || !/^https:\/\/res\.cloudinary\.com\//i.test(imageUrl)) {
+      throw new Error('Server did not return a valid Cloudinary image URL.');
+    }
+
+    preview(previewSel, imageUrl);
+    toast('Image uploaded successfully.');
+    return imageUrl;
+
+  } catch (error) {
+    toast(error.message || 'Image upload failed.');
+    throw error;
+  }
+}
+
+$('#profileUpload').addEventListener('change', async () => {
+  try {
+    const url = await upload(
+      $('#profileUpload'),
+      '#profilePreview'
+    );
+
+    if (url) {
+      profilePhotoUrl = url;
+      toast("Profile photo uploaded successfully.");
+    }
+  } catch (err) {
+    toast(err.message);
+    console.error(err);
+  }
+});
+
+$('#websiteUpload').addEventListener('change', async () => {
+  try {
+    const uploadedUrl = await upload(
+      $('#websiteUpload'),
+      '#websitePreview'
+    );
+
+    if (uploadedUrl) {
+      websitePhotoUrl = uploadedUrl;
+    }
+  } catch (error) {
+    console.error(error);
+    toast(error.message || 'Website image upload failed.');
+  }
+});
+
+/* =========================
+   SAVE PORTFOLIO
+========================= */
+
+$('#editorForm').addEventListener('submit', async event => {
+  event.preventDefault();
+
+  if (isSaving) return;
+
+  isSaving = true;
+
+  const saveButton = $('#editorForm button[type="submit"]');
+
+  saveButton.disabled = true;
+  $('#saveStatus').textContent = 'Saving…';
+
+  const val = name => {
+    const element = $(`[name="${name}"]`);
+    return element ? element.value.trim() : '';
+  };
+
+  const data = {};
+
+  [
+    'name',
+    'role',
+    'tagline',
+    'phone',
+    'whatsapp',
+    'email',
+    'github',
+    'location',
+    'websiteUrl',
+    'websiteCaption'
+  ].forEach(key => {
+    data[key] = val(key);
+  });
+
+  /* Personal information */
+  data.about = cleanRichHtml($('#aboutEditor').innerHTML);
+  data.photo = profilePhotoUrl;
+  data.websitePhoto = websitePhotoUrl;
+
+  /* Skills */
+  data.skills = $$('.skill-value', $('#skillsEditor'))
+    .map(element => element.value.trim())
+    .filter(Boolean);
+
+  /* Experience */
+  data.experience = $$('.repeat-item', $('#experienceEditor'))
+    .map(element => ({
+      title: $('.exp-title', element).value.trim(),
+      company: $('.exp-company', element).value.trim(),
+      period: $('.exp-period', element).value.trim(),
+      description: cleanRichHtml(
+        $('.exp-desc', element).value
+      )
+    }))
+    .filter(item =>
+      item.title || item.company || item.period || item.description
+    );
+
+  /* Education */
+  data.education = $$('.repeat-item', $('#educationEditor'))
+    .map(element => ({
+      degree: $('.edu-degree', element).value.trim(),
+      institute: $('.edu-institute', element).value.trim(),
+      year: $('.edu-year', element).value.trim(),
+      details: cleanRichHtml(
+        $('.edu-details', element).value
+      )
+    }))
+    .filter(item =>
+      item.degree || item.institute || item.year || item.details
+    );
+
+  /* Projects - IMPORTANT: only project-repeat-item rows */
+ 
+  data.projects = $$('.repeat-item', $('#projectsEditor'))
+  .map(d => ({
+    title: $('.project-title', d).value.trim(),
+    url: $('.project-url', d).value.trim(),
+    description: $('.project-desc', d).value.trim(),
+    image: d.dataset.imageUrl || ''
+  }))
+  .filter(x => x.title || x.description || x.url || x.image);
+
+
+  try {
+    const response = await fetch('/api/profile', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(data)
+    });
+
+    const result = await responseData(response);
+
+    render(result.profile || result);
+
+    $('#saveStatus').textContent = 'Saved';
+    toast('Portfolio updated successfully.');
+
+  } catch (error) {
+    console.error('Portfolio save error:', error);
+
+    $('#saveStatus').textContent =
+      error.message || 'Save failed';
+
+    toast(error.message || 'Could not save portfolio.');
+
+  } finally {
+    isSaving = false;
+    saveButton.disabled = false;
+  }
+});
+
+/* =========================
+   LOGOUT
+========================= */
+
+$('#logoutButton').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/api/logout', {
+      method: 'POST'
+    });
+
+    if (!response.ok) {
+      throw new Error('Logout failed.');
+    }
+
+    hideModal('editorModal');
+    toast('Signed out.');
+
+  } catch (error) {
+    toast(error.message || 'Could not sign out.');
+  }
+});
+
+/* =========================
+   START APPLICATION
+========================= */
+
 load();

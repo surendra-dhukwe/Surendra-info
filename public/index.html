@@ -54,7 +54,17 @@
       </div>
       <div class="tab-panel" id="projectsTab">
         <div class="form-grid"><label class="wide">Featured website URL<input name="websiteUrl" placeholder="https://yourwebsite.com"></label><label class="wide">Text shown below website image<input name="websiteCaption" placeholder="What this website does"></label><div class="wide upload-row"><label>Website screenshot / photo<input id="websiteUpload" type="file" accept="image/*"></label><div id="websitePreview" class="upload-preview">No image selected</div></div></div>
-        <div class="list-editor-head"><h3>Projects</h3><button type="button" class="button small secondary" id="addProject">+ Add project</button></div><div id="projectsEditor" class="repeat-list"></div>
+        <div class="list-editor-head">
+  <h3>Projects</h3>
+</div>
+
+<div id="projectsEditor" class="repeat-list"></div>
+
+<div class="add-project-bottom">
+  <button type="button" class="button secondary" id="addProject">
+    + Add project
+  </button>
+</div>
       </div>
       <div class="editor-actions"><span id="saveStatus" class="muted"></span><button type="button" id="logoutButton" class="button secondary">Sign out</button><button type="submit" class="button primary">Save changes</button></div>
     </form>
