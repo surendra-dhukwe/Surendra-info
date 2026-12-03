@@ -1,9 +1,4 @@
-require("dotenv").config();
-
-const dns = require("dns");
-
-dns.setServers(["8.8.8.8", "1.1.1.1"]);
-
+require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const path = require('path');
@@ -24,8 +19,11 @@ if (!JWT_SECRET || JWT_SECRET.includes('replace_this')) {
 }
 app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser());
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Vercel serves files in /public from its CDN. Keep Express static for local use only.
+if (!process.env.VERCEL) {
+  app.use(express.static(path.join(__dirname, 'public')));
+  app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+}
 
 const profileSchema = new mongoose.Schema({
   name: { type: String, default: '' },
@@ -49,6 +47,21 @@ const profileSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 const Profile = mongoose.model('Profile', profileSchema);
+
+let mongoPromise = null;
+async function ensureMongo() {
+  if (!process.env.MONGODB_URI) return false;
+  if (mongoose.connection.readyState === 1) return true;
+  if (!mongoPromise) {
+    mongoPromise = mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 })
+      .then(() => true)
+      .catch((err) => { mongoPromise = null; console.error('MongoDB connection failed:', err.message); return false; });
+  }
+  return mongoPromise;
+}
+function emptyProfile() {
+  return { name:'', role:'', tagline:'', about:'', phone:'', whatsapp:'', email:'', github:'', location:'', photo:'', websitePhoto:'', websiteUrl:'', websiteCaption:'', skills:[], experience:[], education:[], projects:[] };
+}
 
 function cleanRichText(value='') {
   return sanitizeHtml(String(value), {
@@ -75,14 +88,17 @@ const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHea
 
 app.get('/api/profile', async (req, res) => {
   try {
+    // Homepage can load before MongoDB has been configured.
+    if (!(await ensureMongo())) return res.json(emptyProfile());
     let profile = await Profile.findOne();
     if (!profile) profile = await Profile.create({});
     res.json(profile);
-  } catch (e) { res.status(500).json({ error: 'Could not load portfolio.' }); }
+  } catch (e) { console.error(e); res.json(emptyProfile()); }
 });
 
 app.post('/api/login', loginLimiter, async (req, res) => {
   try {
+    if (!process.env.ADMIN_PASSWORD || !JWT_SECRET) return res.status(503).json({ error: 'Editor login is not configured yet.' });
     const password = String(req.body.password || '');
     const configured = process.env.ADMIN_PASSWORD || '';
     if (!configured || !password || !crypto.timingSafeEqual(
@@ -124,12 +140,14 @@ const upload = multer({
 });
 
 app.post('/api/upload', auth, upload.single('image'), (req, res) => {
+  if (process.env.VERCEL) return res.status(503).json({ error: 'Cloud image storage will be enabled after setup.' });
   if (!req.file) return res.status(400).json({ error: 'Choose an image first.' });
   res.json({ url: `/uploads/${req.file.filename}` });
 });
 
 app.put('/api/profile', auth, async (req, res) => {
   try {
+    if (!(await ensureMongo())) return res.status(503).json({ error: 'MongoDB is not configured yet. Homepage is live; connect MongoDB to save edits.' });
     const b = req.body || {};
     const profile = await Profile.findOne() || new Profile();
     const textFields = ['name','role','tagline','phone','whatsapp','email','github','location','photo','websitePhoto','websiteUrl','websiteCaption'];
@@ -163,20 +181,11 @@ app.use((err, req, res, next) => {
   }
   next(err);
 });
-app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
-
-mongoose.connect(process.env.MONGODB_URI)
-  .then(() => {
-    console.log('MongoDB connected');
-
-    if (!process.env.VERCEL) {
-      app.listen(PORT, () => {
-        console.log(`Portfolio running at http://localhost:${PORT}`);
-      });
-    }
-  })
-  .catch(err => {
-    console.error('MongoDB connection failed:', err.message);
-  });
+// Vercel detects this exported Express app as a serverless function.
+// Do not connect to MongoDB or call app.listen() during Vercel startup.
+if (!process.env.VERCEL) {
+  app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+  app.listen(PORT, () => console.log(`Portfolio running at http://localhost:${PORT}`));
+}
 
 module.exports = app;
