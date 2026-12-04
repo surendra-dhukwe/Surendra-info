@@ -221,10 +221,9 @@ function render(input) {
       `).join('')
     : 'Your education details will appear here.';
 
+
   /* Projects */
-  const projects = Array.isArray(p.projects)
-    ? p.projects
-    : [];
+  const projects = Array.isArray(p.projects) ? p.projects : [];
 
   $('#projectsList').innerHTML = projects.length
     ? projects.map(item => {
@@ -234,12 +233,24 @@ function render(input) {
         return `
           <article class="project-card">
             ${imageUrl
-              ? `<img class="project-image"
-                      src="${escapeHtml(imageUrl)}"
-                      alt="${escapeHtml(item.title || 'Project image')}"
-                      loading="lazy">`
-              : ''
-            }
+  ? `
+    <img
+      class="project-image"
+      src="${escapeHtml(imageUrl)}"
+      data-full="${escapeHtml(imageUrl)}"
+      data-link="${escapeHtml(projectUrl)}"
+      alt="${escapeHtml(item.title || 'Project image')}"
+      loading="lazy"
+      title="Click to preview • Double-click to visit"
+      tabindex="0"
+    >
+
+    <p class="project-image-hint">
+      <span>↗</span> Click to preview · Double-click to visit
+    </p>
+  `
+  : ''
+}
 
             <h4>${escapeHtml(item.title || 'Project')}</h4>
 
@@ -249,13 +260,13 @@ function render(input) {
 
             ${projectUrl
               ? `<p>
-                   <a class="text-link"
-                      href="${escapeHtml(projectUrl)}"
-                      target="_blank"
-                      rel="noopener noreferrer">
-                      View project ↗
-                   </a>
-                 </p>`
+                  <a class="text-link"
+                    href="${escapeHtml(projectUrl)}"
+                    target="_blank"
+                    rel="noopener noreferrer">
+                    View project ↗
+                  </a>
+                </p>`
               : ''
             }
           </article>
@@ -1305,5 +1316,107 @@ if (downloadResumeButton) {
     }
   });
 }
+
+
+/* =========================
+   PROJECT IMAGE LIGHTBOX
+========================= */
+
+let projectClickTimer = null;
+
+function closeProjectLightbox() {
+  const lightbox = $('#projectLightbox');
+  if (lightbox) {
+    lightbox.remove();
+  }
+}
+
+function openProjectLightbox(imageUrl, projectUrl) {
+  closeProjectLightbox();
+
+  const lightbox = document.createElement('div');
+  lightbox.id = 'projectLightbox';
+  lightbox.className = 'project-lightbox';
+
+  lightbox.innerHTML = `
+    <div class="lightbox-content">
+      <button type="button" class="lightbox-close"
+        aria-label="Close image">×</button>
+
+      <img src="${escapeHtml(imageUrl)}" alt="Project preview">
+
+      ${projectUrl ? `
+        <a class="button primary lightbox-visit"
+          href="${escapeHtml(projectUrl)}"
+          target="_blank"
+          rel="noopener noreferrer">
+          Visit Project ↗
+        </a>
+      ` : ''}
+    </div>
+  `;
+
+  document.body.appendChild(lightbox);
+
+  lightbox.addEventListener('click', event => {
+    if (
+      event.target === lightbox ||
+      event.target.closest('.lightbox-close')
+    ) {
+      closeProjectLightbox();
+    }
+  });
+}
+
+/* Single click = preview, double click = website */
+$('#projectsList').addEventListener('click', event => {
+  const image = event.target.closest('.project-image');
+  if (!image) return;
+
+  clearTimeout(projectClickTimer);
+
+  projectClickTimer = setTimeout(() => {
+    openProjectLightbox(
+      image.dataset.full,
+      image.dataset.link
+    );
+  }, 280);
+});
+
+$('#projectsList').addEventListener('dblclick', event => {
+  const image = event.target.closest('.project-image');
+  if (!image) return;
+
+  clearTimeout(projectClickTimer);
+
+  const projectUrl = safeWebUrl(image.dataset.link);
+
+  if (projectUrl) {
+    window.open(projectUrl, '_blank', 'noopener,noreferrer');
+  } else {
+    toast('This project has no website link.');
+  }
+});
+
+/* Keyboard support */
+$('#projectsList').addEventListener('keydown', event => {
+  const image = event.target.closest('.project-image');
+  if (!image) return;
+
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+
+    openProjectLightbox(
+      image.dataset.full,
+      image.dataset.link
+    );
+  }
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    closeProjectLightbox();
+  }
+});
 
 load();
